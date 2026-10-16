@@ -310,9 +310,14 @@ extends:
           condition: succeeded()
         - bash: |
             set -euxo pipefail
-            oras attach ${{ variables.repoImageName }}:$(linuxImagetag) \
+            image="${{ variables.repoImageName }}:$(linuxImagetag)"
+            children=$(oras manifest fetch "$image" | jq -er '.manifests[].digest | "${{ variables.repoImageName }}@\(.)"')
+            eol=$(date -u -d '-1 hour' +"%Y-%m-%dT%H:%M:%SZ")
+            for target in "$image" $children; do
+              oras attach "$target" \
                 --artifact-type 'application/vnd.microsoft.artifact.lifecycle' \
-                --annotation "vnd.microsoft.artifact.lifecycle.end-of-life.date=$(date -u -d '-1 hour' +"%Y-%m-%dT%H:%M:%SZ")"
+                --annotation "vnd.microsoft.artifact.lifecycle.end-of-life.date=$eol"
+            done
           workingDirectory: $(Build.ArtifactStagingDirectory)/linux/
           displayName: "ORAS Push Artifacts in $(Build.ArtifactStagingDirectory)/linux/"
           condition: succeeded()
@@ -921,7 +926,17 @@ extends:
           condition: succeeded()
         - powershell: |
             $env:PATH = "$env:USERPROFILE\bin;$env:PATH"
-            oras attach ${{ variables.repoImageName }}:$(windowsImageTag) --artifact-type 'application/vnd.microsoft.artifact.lifecycle' --annotation "vnd.microsoft.artifact.lifecycle.end-of-life.date=$(powershell -Command "(Get-Date).AddHours(-1).ToString('yyyy-MM-ddTHH:mm:ssZ')")"
+            $image = "${{ variables.repoImageName }}:$(windowsImageTag)"
+            $manifest = oras manifest fetch $image
+            if ($LASTEXITCODE -ne 0) { throw "Failed to fetch manifest for $image" }
+            $children = ($manifest | ConvertFrom-Json).manifests
+            if (!$children) { throw "No child manifests found for $image" }
+            $targets = @($image) + @($children | ForEach-Object { "${{ variables.repoImageName }}@$($_.digest)" })
+            $eol = (Get-Date).ToUniversalTime().AddHours(-1).ToString('yyyy-MM-ddTHH:mm:ssZ')
+            foreach ($target in $targets) {
+              oras attach $target --artifact-type 'application/vnd.microsoft.artifact.lifecycle' --annotation "vnd.microsoft.artifact.lifecycle.end-of-life.date=$eol"
+              if ($LASTEXITCODE -ne 0) { throw "Failed to attach lifecycle annotation to $target" }
+            }
           workingDirectory: $(Build.ArtifactStagingDirectory)/windows
           displayName: "Run oras attach"
           condition: succeeded()

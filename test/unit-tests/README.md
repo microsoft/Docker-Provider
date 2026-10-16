@@ -54,6 +54,13 @@ To run a specific PowerShell test file:
 
 ## Available Tests
 
+### Image Lifecycle Annotations
+Run `python test\unit-tests\test_eol_annotations.py` with Bash, jq, and PowerShell
+installed. It executes both pipeline EOL blocks with mocked ORAS calls, checking
+index/child coverage, unchanged PR/release conditions, and fail-fast behavior.
+An optional path to a public index JSON file exercises its real child digests;
+the check never attaches artifacts or publishes images.
+
 ### Windows Telegraf Package
 `test_cases/Test-TelegrafPackage.ps1` exercises the Telegraf installation block from
 `kubernetes/windows/setup.ps1` with mocked package operations. It checks the pinned
