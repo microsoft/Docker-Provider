@@ -424,7 +424,7 @@ use pinned versions of Microsoft's published onboarding templates:
 - Managed Prometheus:
   `Azure/prometheus-collector@71a784f49d633b9f182a50c878c6dd48c75fd58d`
 - Container Insights:
-  `microsoft/Docker-Provider@1acbe3aeaa61b86a99aa745280e76fddf9b47bc6`, which
+  `microsoft/Docker-Provider@255269a5d76928edc8f721de229091aafadc7d9f`, which
   enables Container Insights through `azureMonitorProfile.containerInsights`
   instead of the legacy `omsagent` addon profile
 
