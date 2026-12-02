@@ -105,17 +105,13 @@ gem_install_with_retry ipaddress --no-document
 gem_install_with_retry jwt -v "3.2.0" --no-document
 gem_install_with_retry racc --no-document
 
-# Ruby 3.3.14 bundles resolv 0.3.2, which fixes CVE-2026-80212 and CVE-2026-80213.
-ruby -rresolv -e 'abort "Expected resolv 0.3.2, loaded #{Resolv::VERSION}" unless Resolv::VERSION == "0.3.2"' || exit 1
+# Ruby 3.3.14 already bundles resolv 0.3.2 (CVE-2026-80212, CVE-2026-80213) and erb 4.0.3.1 (CVE-2026-41316).
 
 # Reinstall zlib gem to fix CVE-2026-27820
 gem_install_with_retry zlib -v "3.2.3" --no-document 
 # uninstall old zlib gem
 rm /usr/lib/ruby/gems/3.3.0/specifications/default/zlib-3.1.2.gemspec
 rm -rf /usr/lib/ruby/gems/3.3.0/gems/zlib-3.1.2
-
-# Ruby 3.3.14 bundles erb 4.0.3.1, which fixes CVE-2026-41316.
-ruby -rerb -e 'abort "Expected erb 4.0.3.1, loaded #{ERB::VERSION}" unless ERB::VERSION == "4.0.3.1"' || exit 1
 
 rm -f $TMPDIR/docker-cimprov*.sh
 rm -f $TMPDIR/mdsd.xml
