@@ -12,20 +12,9 @@ fi
 sudo tdnf install ca-certificates-microsoft -y
 sudo update-ca-trust
 
-# arm64 build breaks intermittently when installing ruby from global packages, so installing it from mariner packages
-# keep the arm64 Azure Linux package and the x86_64 ruby-build version on the same Ruby release when possible
-if [ "$ARCH" == "arm64" ]; then
-    sudo tdnf install ruby-3.3.14-12.azl3.aarch64 -y
-    sudo tdnf install zlib-devel openssl-devel -y
-else
-    tdnf install -y gcc patch bzip2 openssl-devel libyaml-devel libffi-devel readline-devel zlib-devel gdbm-devel ncurses-devel
-    wget https://github.com/rbenv/ruby-build/archive/refs/tags/v20261130.tar.gz -O ruby-build.tar.gz
-    tar -xzf ruby-build.tar.gz
-    PREFIX=/usr/local ./ruby-build-*/install.sh
-    ruby-build 3.3.14 /usr -v
-
-    rm ruby-build.tar.gz
-fi
+# install ruby from the Azure Linux base repo on packages.microsoft.com for both amd64 and arm64
+# zlib-devel is needed to build the zlib gem native extension reinstalled below
+sudo tdnf install ruby-3.3.14-12.azl3 zlib-devel openssl-devel -y
 
 # remove unused default gem openssl, find as they have some known vulns
 rm /usr/lib/ruby/gems/3.3.0/specifications/default/openssl-3.2.4.gemspec
