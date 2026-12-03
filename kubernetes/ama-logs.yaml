@@ -479,6 +479,7 @@ spec:
             - name: syslog
               containerPort: 28330
               hostPort: 28330
+              hostIP: 127.0.0.1
               protocol: TCP
             - name: otlp-logs
               containerPort: 4319

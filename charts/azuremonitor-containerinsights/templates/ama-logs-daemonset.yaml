@@ -424,6 +424,7 @@ spec:
             - name: syslog
               containerPort: {{ $.Values.amalogs.syslog.syslogPort }}
               hostPort: {{ $.Values.amalogs.syslog.syslogPort }}
+              hostIP: 127.0.0.1
               protocol: TCP
           {{- end }}
 {{- else }}
@@ -431,6 +432,8 @@ spec:
             - name: syslog
               containerPort: 28330
               hostPort: {{ $.Values.OmsAgent.syslogHostPort | default 28330 }}
+              # Only node rsyslog (127.0.0.1) sends here; keeps other pods off <nodeIP>:28330.
+              hostIP: 127.0.0.1
               protocol: TCP
           {{- end }}
           {{- if eq ($.Values.AppmonitoringAgent.isOpenTelemetryLogsEnabled | default false) true }}

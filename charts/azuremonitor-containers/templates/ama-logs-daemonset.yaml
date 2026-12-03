@@ -214,6 +214,7 @@ spec:
        - name: syslog
          containerPort: {{ .Values.amalogs.syslog.syslogPort }}
          hostPort: {{ .Values.amalogs.syslog.syslogPort }}
+         hostIP: 127.0.0.1
          protocol: TCP
        {{- end }}
        volumeMounts:
