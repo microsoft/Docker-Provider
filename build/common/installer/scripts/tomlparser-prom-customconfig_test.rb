@@ -290,6 +290,8 @@ class PromCustomConfigTest < Minitest::Test
       "1m;id",                  # shell metacharacters
       "$(id)",
       "`id`",
+      "$HOME",                  # env placeholders
+      "${HOME}",
       "1d",                     # rejected by the existing config-map duration contract
       "1",                      # missing unit
       "m",                      # missing number
@@ -391,7 +393,7 @@ class PromCustomConfigTest < Minitest::Test
     ["default", "kube-system", "a", "a1-b2"].each do |value|
       assert isValidKubernetesNamespace(value), "expected #{value.inspect} to be a valid namespace"
     end
-    ["", "-bad", "bad-", "Bad", "a b", "a\"b", "a\nb", "a" * 64, nil].each do |value|
+    ["", "-bad", "bad-", "Bad", "a b", "a\"b", "a\nb", "a" * 64, nil, "$HOME", "${HOME}", "a$home", "a${home}"].each do |value|
       refute isValidKubernetesNamespace(value), "expected #{value.inspect} to be an invalid namespace"
     end
   end
