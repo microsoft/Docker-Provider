@@ -1,7 +1,9 @@
 package lib
 
 import (
+	"errors"
 	"io/ioutil"
+	"net/url"
 	"os"
 	"strings"
 )
@@ -15,6 +17,15 @@ func GetProxyEndpoint() (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(string(proxyConfig)), nil
+}
+
+// StripURLFromError drops the input URL that url.Parse embeds in its errors, since a proxy URL may contain credentials
+func StripURLFromError(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return urlErr.Err
+	}
+	return err
 }
 
 func IsProxyCACertConfigured() bool {

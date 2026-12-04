@@ -140,7 +140,7 @@ func init() {
 		if isProxyConfigured {
 			proxyEndpointUrl, err := url.Parse(proxyEndpoint)
 			if err != nil {
-				aiLogger.Printf("Error parsing proxy endpoint: %s", err.Error())
+				aiLogger.Printf("Error parsing proxy endpoint: %s", StripURLFromError(err).Error())
 				telemetryClient = nil
 				return
 			}

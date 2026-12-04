@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -75,5 +77,24 @@ func Test_ReadFileContents(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func Test_stripURLFromError(t *testing.T) {
+	_, err := url.Parse("http://user:s3cr3t@proxy:abc")
+	if err == nil {
+		t.Fatal("expected url.Parse to fail")
+	}
+	got := stripURLFromError(err).Error()
+	if strings.Contains(got, "s3cr3t") || strings.Contains(got, "user") {
+		t.Errorf("stripURLFromError() = %q, must not contain proxy credentials", got)
+	}
+	if !strings.Contains(got, "invalid port") {
+		t.Errorf("stripURLFromError() = %q, want the underlying parse error", got)
+	}
+
+	other := errors.New("other error")
+	if stripURLFromError(other) != other {
+		t.Errorf("stripURLFromError() should return non-url errors unchanged")
 	}
 }

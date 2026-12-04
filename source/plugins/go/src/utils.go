@@ -91,7 +91,7 @@ func CreateHTTPClient() {
 	if ProxyEndpoint != "" {
 		proxyEndpointUrl, err := url.Parse(ProxyEndpoint)
 		if err != nil {
-			message := fmt.Sprintf("Error parsing Proxy endpoint %s", err.Error())
+			message := fmt.Sprintf("Error parsing Proxy endpoint %s", stripURLFromError(err).Error())
 			SendException(message)
 			// if we fail to read proxy secret, AI telemetry might not be working as well
 			Log(message)
@@ -117,6 +117,15 @@ func ToString(s interface{}) string {
 	default:
 		return ""
 	}
+}
+
+// stripURLFromError drops the input URL that url.Parse embeds in its errors, since a proxy URL may contain credentials
+func stripURLFromError(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return urlErr.Err
+	}
+	return err
 }
 
 // mdsdSocketClient to write msgp messages

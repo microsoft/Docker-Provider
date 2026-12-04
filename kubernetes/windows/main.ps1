@@ -438,7 +438,13 @@ function Set-EnvironmentVariables {
                     }
                     $protocol = $subparts1[0].ToLower().TrimEnd(":")
                     if (!($protocol -eq "http") -and !($protocol -eq "https")) {
-                        Write-Host "Unsupported protocol in ProxyConfiguration $($proxy). EXITING....."
+                        # Never print the proxy URL since it may contain credentials; print the scheme only if it looks like one
+                        if ($protocol -match '^[a-z][a-z0-9+.-]*$') {
+                            Write-Host "Unsupported protocol '$($protocol)' in ProxyConfiguration. EXITING....."
+                        }
+                        else {
+                            Write-Host "Unsupported protocol in ProxyConfiguration. EXITING....."
+                        }
                         exit 1
                     }
 

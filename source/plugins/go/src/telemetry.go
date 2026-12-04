@@ -548,6 +548,7 @@ func InitializeTelemetryClient(agentVersion string) (int, error) {
 		Log("Using proxy endpoint for telemetry client since proxy configured")
 		proxyEndpointUrl, err := url.Parse(ProxyEndpoint)
 		if err != nil {
+			err = stripURLFromError(err)
 			Log("Failed Parsing of Proxy endpoint %s", err.Error())
 			return -1, err
 		}
