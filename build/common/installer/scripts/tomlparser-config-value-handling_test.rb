@@ -42,6 +42,9 @@ class TomlParserConfigValueHandlingTest < Minitest::Test
     telegraf_config: "build/linux/installer/conf/telegraf-rs.conf",
   }.freeze
 
+  OSM_SIDECAR = OSM.merge(telegraf_config: "build/linux/installer/conf/telegraf-prom-side-car.conf",
+                          env: { "CONTROLLER_TYPE" => "daemonset", "CONTAINER_TYPE" => "PrometheusSidecar" }).freeze
+
   # Generates the shell file, then sources it the way main.sh does. Returns whether the shell
   # processed the value and what bash ended up with. The parser's hardcoded image paths are
   # repointed at the fixture, so this needs no agent image.
@@ -68,7 +71,7 @@ class TomlParserConfigValueHandlingTest < Minitest::Test
         "AZMON_AGENT_CFG_SCHEMA_VERSION" => "v1", "AZMON_OSM_CFG_SCHEMA_VERSION" => "v1",
         "OS_TYPE" => "linux", "CONTROLLER_TYPE" => "replicaset",
         "CONTAINER_TYPE" => nil, "SIDECAR_SCRAPING_ENABLED" => "false",
-      }, RbConfig.ruby, File.join(dir, "parser.rb"), chdir: dir)
+      }.merge(parser.fetch(:env, {})), RbConfig.ruby, File.join(dir, "parser.rb"), chdir: dir)
       assert status.success?, "parser failed: #{output}\n#{parser_error}"
 
       commands = if persist_to_bashrc
@@ -204,7 +207,10 @@ class TomlParserConfigValueHandlingTest < Minitest::Test
 
     result = source_generated(AGENT, <<~TOML, %w[FBIT_TAIL_IGNORE_OLDER])
       [agent_settings.fbit_config]
-      tail_ignore_older = "1m\\ntouch EVALUATED\\n#"
+      tail_ignore_older = '''
+      30m
+      touch EVALUATED
+      '''
     TOML
     refute result[:evaluated], "sourcing settings executed an embedded-newline duration"
     assert_equal "", result[:values].first
@@ -224,18 +230,22 @@ class TomlParserConfigValueHandlingTest < Minitest::Test
   def test_osm_namespace_strings_are_toml_escaped
     long_namespace = "Tenant-" + ("X" * 64)
     toml_payload = "Tenant-A\"\\1\\\n[inputs.exec]\ncommand=\"echo harmless\"\\"
-    result = source_generated(OSM, <<~TOML, %w[TELEMETRY_OSM_CONFIGURATION_NAMESPACES_COUNT])
-      [osm_metric_collection_configuration.settings]
-      monitor_namespaces = ["Tenant-A", #{JSON.generate(long_namespace)}, #{JSON.generate(toml_payload)}, "  ", 42]
-    TOML
+    breakout = "tenant-a\"\n[[outputs.http]]\nurl = \"http://127.0.0.1:1/\"\n[[inputs.exec]]\ncommands = [\"echo harmless\"]\n[[inputs.prometheus]]\n#"
+    { "telegraf-test-rs.conf" => OSM, "telegraf-test-prom-side-car.conf" => OSM_SIDECAR }.each do |file, parser|
+      result = source_generated(parser, <<~TOML, %w[TELEMETRY_OSM_CONFIGURATION_NAMESPACES_COUNT])
+        [osm_metric_collection_configuration.settings]
+        monitor_namespaces = ["Tenant-A", #{JSON.generate(long_namespace)}, #{JSON.generate(toml_payload)}, #{JSON.generate(breakout)}, "  ", 42]
+      TOML
 
-    assert_equal "3", result[:values].first
-    assert_includes result[:output], "Invalid OSM monitor namespace, skipping entry"
-    config = result[:configs].fetch("telegraf-test-rs.conf")
-    assert_includes config, "monitor_kubernetes_pods_namespace = #{JSON.generate(long_namespace)}"
-    assert_includes config, "monitor_kubernetes_pods_namespace = #{JSON.generate(toml_payload)}"
-    assert_equal 3, config.scan(/name_prefix="container\.azm\.ms\.osm\/"/).length
-    refute_match(/^\[\[inputs\.exec\]\]$/, config)
+      assert_equal "4", result[:values].first, file
+      assert_includes result[:output], "Invalid OSM monitor namespace, skipping entry"
+      config = result[:configs].fetch(file)
+      [long_namespace, toml_payload, breakout].each do |namespace|
+        assert_includes config, "monitor_kubernetes_pods_namespace = #{JSON.generate(namespace)}", file
+      end
+      assert_equal 4, config.scan(/name_prefix="container\.azm\.ms\.osm\/"/).length, file
+      refute_match(/^\[\[?(inputs\.exec|outputs\.http)\]\]?$/, config, file)
+    end
   end
 
   def test_version_files_are_literal_after_startup_and_later_source

@@ -231,6 +231,31 @@ class PromCustomConfigTest < Minitest::Test
     end
   end
 
+  # A scrape URL may reference another config map value through the environment; that value must
+  # stay inside the URL string instead of adding plugins when telegraf loads the config.
+  def test_env_referenced_configmap_value_cannot_add_telegraf_plugins
+    binary = ENV["TELEGRAF_WINDOWS_BINARY"]
+    skip "TELEGRAF_WINDOWS_BINARY is not set" if binary.nil? || binary.empty?
+
+    launch = File.read(File.join(REPO_ROOT, "kubernetes/linux/main.sh"))[%r{^\s*/opt/telegraf (.*)--config \$telegrafConfFile &$}, 1]
+    refute_nil launch
+    payload = "\"]\n[[inputs.exec]]\ncommands = [\"echo harmless\"]\ndata_format = \"influx\"\ninterval = \"25s\"\n[[inputs.prometheus]]\n#"
+    url = "http://127.0.0.1:1/metrics/${AZMON_STDOUT_EXCLUDED_NAMESPACES}"
+    %i[daemonset replicaset].each do |scenario|
+      result = run_parser(scenario, configmap_for(scenario, "urls = [#{url.inspect}]"), resolve_defaults: true)
+      Dir.mktmpdir("telegraf-env-reference") do |dir|
+        path = File.join(dir, "telegraf.conf")
+        File.write(path, result[:conf].gsub(/^\s*(tls_ca|bearer_token)\s*=.*$/, ""))
+        out, err, = Open3.capture3(result[:environment].merge("AZMON_STDOUT_EXCLUDED_NAMESPACES" => payload),
+                                   binary, *launch.split, "--config", path, "--test", "--test-wait", "0",
+                                   "--input-filter", "exec:prometheus")
+        output = out + err
+        assert_match(/\[inputs\.prometheus\] Could not parse "[^"]*metrics\/\\"\]/, output, "#{scenario}: #{output}")
+        refute_match(/(?:[EWI]! \[inputs\.exec\]|Loaded inputs:.*\bexec\b)/, output, "#{scenario}: an env-referenced config map value added a plugin")
+      end
+    end
+  end
+
   def test_linux_config_checks_reject_invalid_prometheus_options
     binary = ENV["TELEGRAF_WINDOWS_BINARY"]
     skip "TELEGRAF_WINDOWS_BINARY is not set" if binary.nil? || binary.empty?
