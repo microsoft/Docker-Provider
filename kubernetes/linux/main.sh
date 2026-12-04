@@ -1210,7 +1210,7 @@ fi
 
 setGlobalEnvVar AZMON_RETINA_FLOW_LOGS_ENABLED "${AZMON_RETINA_FLOW_LOGS_ENABLED}"
 
-ruby tomlparser-prom-customconfig.rb --resolve-defaults || exit 1
+ruby tomlparser-prom-customconfig.rb --resolve-defaults
 
 #start fluentd
 if [ "${CONTROLLER_TYPE}" == "ReplicaSet" ] && [ "${GENEVA_LOGS_INTEGRATION_SERVICE_MODE}" != "true" ] && [ "${AZMON_MULTI_TENANCY_LOGS_SERVICE_MODE}" != "true" ]; then

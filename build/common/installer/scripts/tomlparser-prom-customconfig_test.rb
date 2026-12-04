@@ -188,6 +188,27 @@ class PromCustomConfigTest < Minitest::Test
     resolver = source.index("--resolve-defaults")
     refute_nil resolver
     assert_operator resolver, :<, source.index(launch)
+    refute_match(/--resolve-defaults.*exit/, source)
+  end
+
+  def test_unset_structural_defaults_do_not_fail_startup
+    %i[daemonset replicaset sidecar].each do |scenario|
+      spec = SCENARIOS.fetch(scenario)
+      Dir.mktmpdir("prom-unset-defaults") do |sandbox|
+        conf = File.join(sandbox, spec[:template_dest])
+        FileUtils.mkdir_p(File.dirname(conf))
+        FileUtils.mkdir_p(File.join(sandbox, "opt"))
+        FileUtils.cp(File.join(REPO_ROOT, spec[:template]), conf)
+        File.write(File.join(sandbox, "parser.rb"), File.read(PARSER_PATH).gsub('"/etc/', "\"#{sandbox}/etc/").gsub('"/opt/', "\"#{sandbox}/opt/"))
+        FileUtils.cp(File.join(SCRIPTS_DIR, "ConfigParseErrorLogger.rb"), sandbox)
+        unset = File.read(conf).scan(/\$(AZMON_[A-Z0-9_]+)/).flatten.to_h { |name| [name, nil] }
+        out, err, status = Open3.capture3(unset.merge("CONTROLLER_TYPE" => nil, "CONTAINER_TYPE" => nil).merge(spec[:env]),
+                                          RbConfig.ruby, "parser.rb", "--resolve-defaults", chdir: sandbox)
+        assert status.success?, "#{scenario}: #{out}\n#{err}"
+        assert_match(/is not set, commenting out/, out)
+        refute_match(/^[ \t]*(?:(?:urls|field(?:pass|drop|include|exclude)|kubernetes_services)[ \t]*=[ \t]*)?\$AZMON_(?:DS_PROM_(?:URLS|FIELD)|TELEGRAF_)[A-Z0-9_]*[ \t]*$/, File.read(conf))
+      end
+    end
   end
 
   def test_native_structural_defaults_are_materialized

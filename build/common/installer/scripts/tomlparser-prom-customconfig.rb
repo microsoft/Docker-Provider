@@ -28,7 +28,11 @@ if ARGV == ["--resolve-defaults"]
     next unless File.file?(path)
     text = File.read(path, encoding: "UTF-8").gsub(/^([ \t]*(?:(?:urls|field(?:pass|drop|include|exclude)|kubernetes_services)[ \t]*=[ \t]*)?)\$([A-Z0-9_]+)[ \t]*$/) do |line|
       prefix, name = Regexp.last_match(1), Regexp.last_match(2)
-      structural_defaults.include?(name) ? prefix + ENV.fetch(name) : line
+      next line unless structural_defaults.include?(name)
+      next prefix + ENV[name] unless ENV[name].nil?
+      # Unset used to fail the whole Telegraf load; dropping the option keeps startup and Telegraf running.
+      puts "config::warning:#{name} is not set, commenting out '#{line.strip}' in #{path}"
+      "# #{line.strip}"
     end
     File.write(path, text)
   end
