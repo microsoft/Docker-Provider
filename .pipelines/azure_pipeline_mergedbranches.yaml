@@ -396,7 +396,6 @@ extends:
         variables:
           windowsImageTag: $[ dependencies.common.outputs['setup.windowsImageTag'] ]
           windows2019BaseImageVersion: ltsc2019
-          GOTOOLCHAIN: local
           Codeql.Enabled: true
           Codeql.BuildIdentifier: 'windowsbuild'
           windowsAMAUrl: $[ dependencies.common.outputs['setup.windowsAMAUrl'] ]
@@ -621,7 +620,6 @@ extends:
         variables:
           windowsImageTag: $[ dependencies.common.outputs['setup.windowsImageTag'] ]
           windows2022BaseImageVersion: ltsc2022
-          GOTOOLCHAIN: local
           Codeql.SkipTaskAutoInjection: true
           windowsAMAUrl: $[ dependencies.common.outputs['setup.windowsAMAUrl'] ]
         steps:

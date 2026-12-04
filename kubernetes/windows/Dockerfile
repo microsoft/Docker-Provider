@@ -14,7 +14,7 @@ ENV chocolateyVersion 1.4.0
 RUN powershell -Command "Set-ExecutionPolicy Bypass -Scope Process -Force; iex ((New-Object System.Net.WebClient).DownloadString('https://chocolatey.org/install.ps1'))"
 
 
-RUN powershell -Command "$ErrorActionPreference = 'Stop'; $rubyPackages = choco search ruby --all-versions --exact --limit-output; if ($LASTEXITCODE -ne 0) { throw 'Unable to query Ruby versions' }; $rubyVersion = $rubyPackages | ForEach-Object { if ($_ -match '^ruby\|(3(?:\.\d+){1,3})$') { [version]$Matches[1] } } | Sort-Object -Descending | Select-Object -First 1; if (-not $rubyVersion) { throw 'No stable Ruby 3 package found' }; Write-Host ('Installing latest Ruby 3 package: ' + $rubyVersion); choco install -y ruby --version $rubyVersion --params '/InstallDir:C:\ruby'; if ($LASTEXITCODE -ne 0) { throw 'Ruby installation failed' }"
+RUN powershell -Command "$ErrorActionPreference = 'Stop'; choco install -y ruby --version 3.3.14.1 --params '/InstallDir:C:\ruby'; if ($LASTEXITCODE -ne 0) { throw 'Ruby installation failed' }"
 RUN choco install -y msys2 --version 20240113.0.0 --params "'/NoPath /NoUpdate /InstallDir:C:\ruby\msys64'"
 RUN refreshenv \
 && ridk install 3 \
