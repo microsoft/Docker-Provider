@@ -438,32 +438,27 @@ class PromCustomConfigTest < Minitest::Test
 
   def test_urls_breakout_is_neutralized
     url = "https://example.test/metrics?node=$NODE_IP&name=$HOSTNAME&query=$filter&excluded=${AZMON_STDOUT_EXCLUDED_NAMESPACES}"
-    result = run_parser(:daemonset, configmap_for(:daemonset, "urls = [#{url.inspect}, '''#{BREAKOUT}''']"))
-    assert_no_injected_plugins(:daemonset, result[:conf], "the node urls array")
-    refute result[:generated], "the invalid scrape URL array must not replace the default config"
-    assert_includes result[:stderr], "Typecheck failed for prometheus config settings for daemonset"
-    refute_includes result[:conf], "ci-injection-sentinel"
-  end
-
-  def test_scrape_urls_are_validated_for_both_linux_controllers
-    [
-      [:daemonset, "ftp://example.test/metrics"],
-      [:replicaset, "https:///metrics"],
-      [:daemonset, "https://example.test:99999/metrics"],
-    ].each do |scenario, url|
-      result = run_parser(scenario, configmap_for(scenario, "urls = [#{url.inspect}]"))
-      refute result[:generated], "#{scenario} accepted invalid scrape URL #{url.inspect}"
-      refute_includes result[:conf], url
-      assert_includes result[:stderr], "Typecheck failed for prometheus config settings"
+    %i[daemonset replicaset].each do |scenario|
+      result = run_parser(scenario, configmap_for(scenario, "urls = [#{url.inspect}, '''#{BREAKOUT}''']"))
+      assert_no_injected_plugins(scenario, result[:conf], "the urls array")
+      assert_equal [url, BREAKOUT], collect_values(result[:conf], "urls").last(2)
     end
   end
 
-  def test_scrape_urls_preserve_valid_environment_references_for_both_linux_controllers
-    url = "https://$NODE_IP/metrics?excluded=${AZMON_STDOUT_EXCLUDED_NAMESPACES}"
+  # Telegraf loads any URL string and only skips unparsable ones at scrape time, so the parser must
+  # not reject URL shapes that existing config maps rely on.
+  def test_scrape_urls_accepted_by_telegraf_are_preserved_for_both_linux_controllers
+    urls = [
+      "https://$NODE_IP/metrics?excluded=${AZMON_STDOUT_EXCLUDED_NAMESPACES}",
+      "http://${NODE_IP:-10.0.0.1}:9100/metrics",
+      "http://localhost:$PORT/metrics",
+      "unix:///var/run/metrics.sock?path=/metrics",
+      "localhost:9100/metrics",
+    ]
     %i[daemonset replicaset].each do |scenario|
-      result = run_parser(scenario, configmap_for(scenario, "urls = [#{url.inspect}]"))
-      assert result[:generated], "#{scenario} rejected a valid scrape URL"
-      assert_includes collect_values(result[:conf], "urls"), url
+      result = run_parser(scenario, configmap_for(scenario, "urls = #{urls.inspect}"))
+      assert result[:generated], "#{scenario} rejected scrape URLs that telegraf accepts"
+      assert_equal urls, collect_values(result[:conf], "urls").last(urls.length)
     end
   end
 
