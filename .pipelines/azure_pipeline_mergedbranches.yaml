@@ -6,6 +6,7 @@ trigger:
     - auto/upgrade-telegraf-*
     - auto/upgrade-go-*
     - dependabot/*
+    - sre-agent/*
 pr:
   autoCancel: true
   branches:
