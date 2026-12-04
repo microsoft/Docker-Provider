@@ -70,6 +70,10 @@ spec:
           configMap:
             name: container-azm-ms-agentconfig
             optional: true
+        - name: ama-logs-adx-secret
+          secret:
+            secretName: ama-logs-adx-secret
+            optional: true
       {{- if (eq (include "should_mount_hostca" . ) "true" ) }}
         - name: anchors-ubuntu
           hostPath:
@@ -165,6 +169,9 @@ spec:
               readOnly: true
             - mountPath: /etc/config/settings
               name: settings-vol-config
+              readOnly: true
+            - mountPath: /etc/config/settings/adx
+              name: ama-logs-adx-secret
               readOnly: true
           {{- if (eq (include "should_mount_hostca" . ) "true" ) }}
             # USSec and USNat have cloud-specific Root and Intermediate CAs that must be mounted into all running containers from the host
