@@ -202,6 +202,12 @@ extends:
           Codeql.BuildIdentifier: 'linuxbuild'
           DOCKER_BUILDKIT: 1
         templateContext:
+          sdl:
+            binskim:
+              # 1ES PT doesn't run BinSkim on Linux agents by default, and there it matches only .dll files.
+              # Scan the shipped ELF plugins that "Stage first-party binaries for BinSkim" adds to this output.
+              enabledInLinux: true
+              analyzeTargetGlob: '$(Build.ArtifactStagingDirectory)/binaries/**.so'
           outputs:
           - output: pipelineArtifact
             targetPath: '$(Build.ArtifactStagingDirectory)'
@@ -251,6 +257,26 @@ extends:
               # Extract the resolved Azure Linux base image version for release notes
               AZURELINUX_VERSION=$(docker run --rm --entrypoint="" ${{ variables.repoImageName }}:$(linuxImagetag) cat /etc/os-release | grep ^VERSION= | cut -d= -f2 | tr -d '"')
               echo "##vso[task.logissue type=warning]Azure Linux base image version: $AZURELINUX_VERSION"
+        - bash: |
+            set -euo pipefail
+            # BinSkim analyzes only job outputs, so copy the first-party Go fluent-bit plugins out of the
+            # pushed image, as shipped, for every platform it was built for.
+            image="${{ variables.repoImageName }}:$(linuxImagetag)"
+            IFS=',' read -ra platforms <<< "$(BUILD_PLATFORMS)"
+            for platform in "${platforms[@]}"; do
+              dest="$(Build.ArtifactStagingDirectory)/binaries/${platform//\//-}"
+              mkdir -p "$dest"
+              docker pull --quiet --platform "$platform" "$image"
+              container_id=$(docker create --platform "$platform" "$image")
+              for plugin in out_oms.so containerinventory.so perf.so; do
+                docker cp "${container_id}:/opt/fluent-bit/bin/${plugin}" "${dest}/${plugin}"
+              done
+              docker rm "$container_id"
+            done
+            # Later steps (Trivy, SBOM image scan) use the local tag, so point it back at the host-platform image.
+            docker pull --quiet "$image"
+            ls -lR "$(Build.ArtifactStagingDirectory)/binaries"
+          displayName: 'Stage first-party binaries for BinSkim'
         - bash: |
             curl -LO "https://github.com/oras-project/oras/releases/download/v1.0.0/oras_1.0.0_linux_amd64.tar.gz"
             mkdir -p oras-install/
@@ -399,6 +425,15 @@ extends:
           Codeql.Enabled: true
           Codeql.BuildIdentifier: 'windowsbuild'
           windowsAMAUrl: $[ dependencies.common.outputs['setup.windowsAMAUrl'] ]
+        templateContext:
+          sdl:
+            binskim:
+              # BinSkim matches only .dll/.exe by default; the Go fluent-bit plugins ship as .so.
+              analyzeTargetGlob: '$(Build.ArtifactStagingDirectory)/binaries/**.dll;$(Build.ArtifactStagingDirectory)/binaries/**.exe;$(Build.ArtifactStagingDirectory)/binaries/**.so'
+          outputs:
+          - output: pipelineArtifact
+            targetPath: '$(Build.ArtifactStagingDirectory)/binaries'
+            artifactName: windows-ltsc2019-binaries
         steps:
         - task: PowerShell@2
           inputs:
@@ -566,12 +601,24 @@ extends:
             MaxConcurrency: '50'
             MaxRetryAttempts: '5'
           displayName: 'EsrpCodeSigning for OSS'
-        - task: BinSkim@4
-          displayName: 'SDL: run binskim'
+        - task: PowerShell@2
+          displayName: 'Stage first-party binaries for BinSkim'
           inputs:
-            InputType: 'CommandLine'
-            arguments: 'analyze --rich-return-code $(Build.ArtifactStagingDirectory)\ossSigning\out_oms.so $(Build.ArtifactStagingDirectory)\ossSigning\perf.so $(Build.ArtifactStagingDirectory)\ossSigning\containerinventory.so $(Build.ArtifactStagingDirectory)\fpSigning\livenessprobe.exe $(Build.ArtifactStagingDirectory)\fpSigning\CertificateGenerator.exe $(Build.ArtifactStagingDirectory)\fpSigning\CertificateGenerator.dll'
-          retryCountOnTaskFailure: 1
+            targetType: 'inline'
+            script: |
+              # BinSkim analyzes only job outputs (see templateContext), so publish the signed first-party
+              # binaries from the same paths that "Replace files in origin Image" copies into the image.
+              $staging = "$(Build.ArtifactStagingDirectory)"
+              $binaries = "$staging\binaries"
+              New-Item -Path $binaries -ItemType Directory -Force | Out-Null
+              Copy-Item -ErrorAction Stop -Destination $binaries -Path @(
+                "$staging\fpSigning\CertificateGenerator.exe",
+                "$staging\fpSigning\CertificateGenerator.dll",
+                "$staging\fpSigning\livenessprobe.exe",
+                "$staging\ossSigning\out_oms.so",
+                "$staging\ossSigning\fluent-bit\bin\containerinventory.so",
+                "$staging\ossSigning\fluent-bit\bin\perf.so")
+              Get-ChildItem $binaries
         - task: PoliCheck@2
           displayName: "SDL : Run PoliCheck"
           inputs:
@@ -617,6 +664,15 @@ extends:
           windows2022BaseImageVersion: ltsc2022
           Codeql.SkipTaskAutoInjection: true
           windowsAMAUrl: $[ dependencies.common.outputs['setup.windowsAMAUrl'] ]
+        templateContext:
+          sdl:
+            binskim:
+              # BinSkim matches only .dll/.exe by default; the Go fluent-bit plugins ship as .so.
+              analyzeTargetGlob: '$(Build.ArtifactStagingDirectory)/binaries/**.dll;$(Build.ArtifactStagingDirectory)/binaries/**.exe;$(Build.ArtifactStagingDirectory)/binaries/**.so'
+          outputs:
+          - output: pipelineArtifact
+            targetPath: '$(Build.ArtifactStagingDirectory)/binaries'
+            artifactName: windows-ltsc2022-binaries
         steps:
         - task: PowerShell@2
           inputs:
@@ -773,12 +829,24 @@ extends:
             MaxConcurrency: '50'
             MaxRetryAttempts: '5'
           displayName: 'EsrpCodeSigning for OSS'
-        - task: BinSkim@4
-          displayName: 'SDL: run binskim'
+        - task: PowerShell@2
+          displayName: 'Stage first-party binaries for BinSkim'
           inputs:
-            InputType: 'CommandLine'
-            arguments: 'analyze --rich-return-code $(Build.ArtifactStagingDirectory)\ossSigning\out_oms.so $(Build.ArtifactStagingDirectory)\ossSigning\perf.so $(Build.ArtifactStagingDirectory)\ossSigning\containerinventory.so $(Build.ArtifactStagingDirectory)\fpSigning\livenessprobe.exe $(Build.ArtifactStagingDirectory)\fpSigning\CertificateGenerator.exe $(Build.ArtifactStagingDirectory)\fpSigning\CertificateGenerator.dll'
-          retryCountOnTaskFailure: 1
+            targetType: 'inline'
+            script: |
+              # BinSkim analyzes only job outputs (see templateContext), so publish the signed first-party
+              # binaries from the same paths that "Replace files in origin Image" copies into the image.
+              $staging = "$(Build.ArtifactStagingDirectory)"
+              $binaries = "$staging\binaries"
+              New-Item -Path $binaries -ItemType Directory -Force | Out-Null
+              Copy-Item -ErrorAction Stop -Destination $binaries -Path @(
+                "$staging\fpSigning\CertificateGenerator.exe",
+                "$staging\fpSigning\CertificateGenerator.dll",
+                "$staging\fpSigning\livenessprobe.exe",
+                "$staging\ossSigning\out_oms.so",
+                "$staging\ossSigning\fluent-bit\bin\containerinventory.so",
+                "$staging\ossSigning\fluent-bit\bin\perf.so")
+              Get-ChildItem $binaries
         - task: PoliCheck@2
           displayName: "SDL : Run PoliCheck"
           inputs:
@@ -862,11 +930,13 @@ extends:
             BuildDropPath: '$(Build.ArtifactStagingDirectory)/windows'
             DockerImagesToScan: 'mcr.microsoft.com/windows/servercore:ltsc2019,mcr.microsoft.com/windows/servercore:ltsc2022,${{ variables.repoImageName }}:$(windowsImageTag)'
         - powershell: |
-            curl.exe -sLO  "https://github.com/oras-project/oras/releases/download/v1.0.0/oras_1.0.0_windows_amd64.zip"
-            $currentDirectory = Get-Location
-            Expand-Archive -Path $currentDirectory\oras_1.0.0_windows_amd64.zip -DestinationPath . -Force
+            # Download oras outside the staging directory, so the third-party binary isn't published in windows-drop.
+            $orasDir = "$(Agent.TempDirectory)\oras"
+            New-Item -ItemType Directory -Force -Path $orasDir | Out-Null
+            curl.exe -sL -o "$orasDir\oras_1.0.0_windows_amd64.zip" "https://github.com/oras-project/oras/releases/download/v1.0.0/oras_1.0.0_windows_amd64.zip"
+            Expand-Archive -Path "$orasDir\oras_1.0.0_windows_amd64.zip" -DestinationPath $orasDir -Force
             New-Item -ItemType Directory -Force -Path $env:USERPROFILE\bin
-            Copy-Item -Path $currentDirectory\oras.exe -Destination "$env:USERPROFILE\bin\"
+            Copy-Item -Path "$orasDir\oras.exe" -Destination "$env:USERPROFILE\bin\"
             $env:PATH = "$env:USERPROFILE\bin;$env:PATH"
             $output = oras manifest fetch ${{ variables.repoImageName }}:$(windowsImageTag) --descriptor
             $outputObject = $output | ConvertFrom-Json
