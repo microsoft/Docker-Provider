@@ -1318,14 +1318,38 @@ if [ ! -e "/etc/config/kube.conf" ]; then
                   sleep "${FBIT_SERVICE_GRACE_INTERVAL_SECONDS}"
             fi
             echo "using fluentbitconf file: ${fluentBitConfFile} for fluent-bit"
+            # Opt-in (default off) shared-key auth on the multi-tenancy forward channel. The key comes from an
+            # optional customer-provisioned Secret mount and is passed only to the fluent-bit process environment.
+            fluentBitForwardKey=""
+            if [ "${AZMON_MULTI_TENANCY_LOG_COLLECTION}" == "true" ] && [ "${AZMON_MULTI_TENANCY_SERVICE_AUTH}" == "true" ]; then
+                  forwardKeyFile="${AZMON_MULTI_TENANCY_SERVICE_AUTH_KEY_FILE:-/etc/config/settings/adx/FORWARDSHAREDKEY}"
+                  if [ -f "${forwardKeyFile}" ]; then
+                        fluentBitForwardKey="$(head -c 512 "${forwardKeyFile}" | tr -d '\r\n')"
+                  fi
+                  if ! printf '%s' "${fluentBitForwardKey}" | LC_ALL=C grep -Eq '^[!-~]{16,256}$'; then
+                        fluentBitForwardKey=""
+                        echo "ERROR: multi_tenancy service_shared_key_auth is enabled but a valid shared key is not available at ${forwardKeyFile}"
+                        echo "ERROR: refusing to start fluent-bit (sender or receiver) without a valid shared key (fail closed)"
+                        exit 1
+                  elif [ "${AZMON_MULTI_TENANCY_LOGS_SERVICE_MODE}" == "true" ]; then
+                        sed -i 's/^#\${ForwardAuthEnabled}//' /etc/opt/microsoft/docker-cimprov/${fluentBitConfFile}
+                  fi
+            fi
+            start_fluent_bit_main() {
+                  if [ -n "${fluentBitForwardKey}" ]; then
+                        AZMON_MULTI_TENANCY_FORWARD_SHARED_KEY="${fluentBitForwardKey}" fluent-bit "$@"
+                  else
+                        fluent-bit "$@"
+                  fi
+            }
             if [ "$CONTAINER_RUNTIME" == "docker" ]; then
-                  fluent-bit -c /etc/opt/microsoft/docker-cimprov/${fluentBitConfFile} -e /opt/fluent-bit/bin/out_oms.so &
+                  start_fluent_bit_main -c /etc/opt/microsoft/docker-cimprov/${fluentBitConfFile} -e /opt/fluent-bit/bin/out_oms.so &
                   telegrafConfFile="/etc/opt/microsoft/docker-cimprov/telegraf.conf"
             else
                   echo "since container run time is $CONTAINER_RUNTIME update the container log fluentbit Parser to cri from docker"
                   sed -i 's/Parser.docker*/Parser cri/' /etc/opt/microsoft/docker-cimprov/${fluentBitConfFile}
                   sed -i 's/Parser.docker*/Parser cri/' /etc/opt/microsoft/docker-cimprov/fluent-bit-common.conf
-                  fluent-bit -c /etc/opt/microsoft/docker-cimprov/${fluentBitConfFile} -e /opt/fluent-bit/bin/out_oms.so &
+                  start_fluent_bit_main -c /etc/opt/microsoft/docker-cimprov/${fluentBitConfFile} -e /opt/fluent-bit/bin/out_oms.so &
                   telegrafConfFile="/etc/opt/microsoft/docker-cimprov/telegraf.conf"
             fi
       fi

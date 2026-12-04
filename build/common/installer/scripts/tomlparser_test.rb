@@ -342,4 +342,144 @@ class TomlParserTest < Minitest::Test
     assert_equal "*.csv2,*_#{value}_*.log", result[:env]["AZMON_CLUSTER_LOG_TAIL_EXCLUDE_PATH"]
     assert_equal "podlabels,#{value}", result[:env]["AZMON_KUBERNETES_METADATA_INCLUDES_FIELDS"]
   end
+
+  # ---- multi-tenancy forward-channel shared-key auth (opt-in, default off) ----
+  GOOD_KEY = "k3y-Value_0123456789abcdef".freeze
+
+  def run_forward_auth_parser(multi_tenancy_toml, key: nil, parser_source: File.read(PARSER_PATH))
+    Dir.mktmpdir("tomlparser-fwdauth") do |sandbox|
+      config_dir = File.join(sandbox, "etc/config/settings")
+      conf_dir = File.join(sandbox, "etc/opt/microsoft/docker-cimprov")
+      auth_dir = File.join(sandbox, "etc/config/settings/adx")
+      [config_dir, conf_dir, auth_dir].each { |d| FileUtils.mkdir_p(d) }
+      File.write(File.join(config_dir, "log-data-collection-settings"),
+                 "[log_collection_settings.multi_tenancy]\nenabled = true\nadvanced_mode_enabled = true\nnamespaces = [\"tenant-a\"]\n#{multi_tenancy_toml}")
+      FileUtils.cp(File.join(REPO_ROOT, "build/linux/installer/conf/fluent-bit-azmon-logs_tenant.conf"), conf_dir)
+      File.write(File.join(auth_dir, "FORWARDSHAREDKEY"), key) unless key.nil?
+      FileUtils.cp(File.join(SCRIPTS_DIR, "ConfigParseErrorLogger.rb"), sandbox)
+      parser = File.join(sandbox, "parser.rb")
+      File.write(parser, parser_source.gsub('"/etc/', "\"#{sandbox}/etc/"))
+      env = { "AZMON_AGENT_CFG_SCHEMA_VERSION" => "v1", "OS_TYPE" => "linux", "CONTROLLER_TYPE" => "daemonset",
+              "HOME" => sandbox, "AZMON_MULTI_TENANCY_SERVICE_AUTH_KEY_FILE" => nil }
+      stdout, stderr, status = Open3.capture3(env, RbConfig.ruby, parser, chdir: sandbox)
+      assert status.success?, "Parser failed: #{stdout}\n#{stderr}"
+      tenant = File.join(conf_dir, "fluent-bit-azmon-logs_tenant_tenant-a.conf")
+      {
+        exports: File.read(File.join(sandbox, "config_env_var")),
+        tenant: File.exist?(tenant) ? File.read(tenant) : nil,
+        output: stdout + stderr,
+      }
+    end
+  end
+
+  def test_forward_auth_default_off_leaves_tenant_output_unchanged
+    [nil, "service_shared_key_auth = false\n", "service_shared_key_auth = \"true\"\n", "service_shared_key_auth = 1\n"].each do |setting|
+      result = run_forward_auth_parser(setting.to_s, key: GOOD_KEY)
+      refute_includes result[:exports], "AZMON_MULTI_TENANCY_SERVICE_AUTH", setting.inspect
+      refute_nil result[:tenant], setting.inspect
+      refute_match(/^\s*Shared_Key/, result[:tenant], setting.inspect)
+    end
+  end
+
+  def test_forward_auth_enabled_with_key_renders_reference_and_never_the_key
+    result = run_forward_auth_parser("service_shared_key_auth = true\n", key: "#{GOOD_KEY}\n")
+    assert_includes result[:exports], "AZMON_MULTI_TENANCY_SERVICE_AUTH='true'"
+    assert_match(/^\s+Shared_Key\s+\$\{AZMON_MULTI_TENANCY_FORWARD_SHARED_KEY\}$/, result[:tenant])
+    [result[:exports], result[:tenant], result[:output]].each { |text| refute_includes text, GOOD_KEY }
+  end
+
+  def test_forward_auth_enabled_without_valid_key_fails_closed_on_sender
+    ["short", "has space in the middle 0123456789", "bad\tkey0123456789abcdef", "x" * 300].each do |bad|
+      result = run_forward_auth_parser("service_shared_key_auth = true\n", key: bad)
+      assert_nil result[:tenant], "tenant forward output must not be generated for key #{bad.inspect[0, 20]}"
+      assert_includes result[:output], "NOT generated"
+      assert_includes result[:exports], "AZMON_MULTI_TENANCY_SERVICE_AUTH='true'"
+    end
+    result = run_forward_auth_parser("service_shared_key_auth = true\n", key: nil)
+    assert_nil result[:tenant], "missing key file must not produce a tenant forward output"
+  end
+
+  # Runs the real key-loading block from main.sh with a stubbed fluent-bit.
+  def run_main_sh_forward_block(env_extra, key: nil, conf_text: "[INPUT]\n    Port 24225\n#${ForwardAuthEnabled}    Shared_Key ${AZMON_MULTI_TENANCY_FORWARD_SHARED_KEY}\n")
+    startup = File.read(File.join(REPO_ROOT, "kubernetes/linux/main.sh"))
+    block = startup.match(/(            # Opt-in \(default off\) shared-key auth.*?\n            \}\n)/m)
+    refute_nil block, "Cannot find the forward-auth block in main.sh"
+    Dir.mktmpdir("mainsh-fwdauth") do |sandbox|
+      conf_dir = File.join(sandbox, "conf")
+      FileUtils.mkdir_p(conf_dir)
+      File.write(File.join(conf_dir, "svc.conf"), conf_text)
+      key_file = File.join(sandbox, "shared_key")
+      File.write(key_file, key) unless key.nil?
+      script = <<~SH
+        fluent-bit() { echo "STARTED key_set=${AZMON_MULTI_TENANCY_FORWARD_SHARED_KEY:+yes}"; }
+        fluentBitConfFile=svc.conf
+        #{block[1].gsub("/etc/opt/microsoft/docker-cimprov/", "#{conf_dir}/")}
+        start_fluent_bit_main -c x
+        echo "CONF:$(cat #{conf_dir}/svc.conf | tr '\\n' '|')"
+      SH
+      env = { "AZMON_MULTI_TENANCY_LOG_COLLECTION" => "true", "AZMON_MULTI_TENANCY_SERVICE_AUTH_KEY_FILE" => key_file }.merge(env_extra)
+      Open3.capture3(env, "bash", "--noprofile", "--norc", "-c", script)
+    end
+  end
+
+  def test_main_sh_default_off_does_not_touch_conf_or_set_key
+    out, err, status = run_main_sh_forward_block({}, key: GOOD_KEY)
+    assert status.success?, err
+    assert_includes out, "STARTED key_set="
+    refute_includes out, "key_set=yes"
+    assert_includes out, "#${ForwardAuthEnabled}"
+  end
+
+  def test_main_sh_enabled_receiver_with_key_enables_shared_key_without_logging_it
+    out, err, status = run_main_sh_forward_block({ "AZMON_MULTI_TENANCY_SERVICE_AUTH" => "true", "AZMON_MULTI_TENANCY_LOGS_SERVICE_MODE" => "true" }, key: GOOD_KEY)
+    assert status.success?, err
+    assert_includes out, "key_set=yes"
+    assert_match(/\|    Shared_Key \$\{AZMON_MULTI_TENANCY_FORWARD_SHARED_KEY\}\|/, out)
+    refute_includes out + err, GOOD_KEY
+  end
+
+  def test_main_sh_enabled_receiver_without_key_refuses_to_start_listener
+    ["short", ""].each do |bad|
+      out, err, status = run_main_sh_forward_block({ "AZMON_MULTI_TENANCY_SERVICE_AUTH" => "true", "AZMON_MULTI_TENANCY_LOGS_SERVICE_MODE" => "true" }, key: bad)
+      refute status.success?
+      refute_includes out, "STARTED"
+      assert_includes out + err, "fail closed"
+    end
+    out, _err, status = run_main_sh_forward_block({ "AZMON_MULTI_TENANCY_SERVICE_AUTH" => "true", "AZMON_MULTI_TENANCY_LOGS_SERVICE_MODE" => "true" }, key: nil)
+    refute status.success?
+    refute_includes out, "STARTED"
+  end
+
+  def test_main_sh_enabled_sender_without_key_refuses_to_start
+    out, err, status = run_main_sh_forward_block({ "AZMON_MULTI_TENANCY_SERVICE_AUTH" => "true" }, key: nil)
+    refute status.success?, "sender must refuse to start without a key"
+    refute_includes out, "STARTED"
+    assert_includes out + err, "valid shared key is not available"
+  end
+
+  # Combined regression: the Ruby generator and the Bash startup validator must agree, and the sender must
+  # never start Fluent Bit when the opt-in is enabled but the startup-time key is missing or invalid.
+  def test_forward_auth_ruby_and_bash_validators_agree_and_sender_never_starts_unauthenticated
+    sender = { "AZMON_MULTI_TENANCY_SERVICE_AUTH" => "true" }
+    # 1) trailing space / tab: Ruby must not generate the tenant output AND Bash must refuse.
+    ["#{GOOD_KEY} ", "#{GOOD_KEY}\t", " #{GOOD_KEY}"].each do |key|
+      result = run_forward_auth_parser("service_shared_key_auth = true\n", key: key)
+      assert_nil result[:tenant], "Ruby accepted a key Bash rejects: #{key.inspect[-8, 8]}"
+      out, _err, status = run_main_sh_forward_block(sender, key: key)
+      refute status.success?, "sender started with a key Bash rejects: #{key.inspect[-8, 8]}"
+      refute_includes out, "STARTED"
+    end
+    # 2) trailing CR/LF is stripped identically by both and the key is accepted by both.
+    result = run_forward_auth_parser("service_shared_key_auth = true\n", key: "#{GOOD_KEY}\r\n")
+    refute_nil result[:tenant]
+    out, err, status = run_main_sh_forward_block(sender, key: "#{GOOD_KEY}\r\n")
+    assert status.success?, err
+    assert_includes out, "key_set=yes"
+    # 3) key disappears after config generation (Ruby saw a valid key, Bash startup does not).
+    result = run_forward_auth_parser("service_shared_key_auth = true\n", key: GOOD_KEY)
+    refute_nil result[:tenant]
+    out, _err, status = run_main_sh_forward_block(sender, key: nil)
+    refute status.success?, "sender started after the key disappeared"
+    refute_includes out, "STARTED"
+  end
 end
