@@ -1152,6 +1152,39 @@ extends:
           imageRepository: $(ImageRepositoryOverride)
           environment: 'CI-Agent-Dev-Aks-Configmap-Test1'
           azureSubscription: 'ContainerInsights_Build_Subscription_CI'
+          ${{ if startsWith(variables['Build.SourceBranch'], 'refs/heads/sre-agent/') }}:
+            additionalOverrides: 'OmsAgent.isMultitenancyLogsEnabled=true'
+
+      # sre-agent/* branches only: turn on the multi-tenancy forward shared-key opt-in,
+      # verify authenticated log flow, then restore the configmap and secret.
+      - ${{ if startsWith(variables['Build.SourceBranch'], 'refs/heads/sre-agent/') }}:
+        - deployment: Test_ForwardAuth_OptIn_config_test1
+          displayName: 'Test forward shared-key opt-in: ci-logs-dev-aks-std-prof-config-test1'
+          environment: 'CI-Agent-Dev-Aks-Configmap-Test1'
+          dependsOn: Deploy_AmaLogs_ci_logs_dev_aks_std_prof_config_test1
+          pool:
+            name: Azure-Pipelines-CI-Test-EO
+            image: ci-1es-managed-ubuntu-2204
+            os: linux
+          variables:
+            skipComponentGovernanceDetection: true
+          strategy:
+            runOnce:
+              deploy:
+                steps:
+                - checkout: self
+                - script: command -v kubectl >/dev/null || sudo az aks install-cli
+                  displayName: 'Install kubectl'
+                - task: AzureCLI@2
+                  displayName: 'Enable opt-in, verify authenticated forwarding, restore'
+                  inputs:
+                    azureSubscription: 'ContainerInsights_Build_Subscription_CI'
+                    scriptLocation: 'inlineScript'
+                    scriptType: 'bash'
+                    inlineScript: |
+                      set -euo pipefail
+                      az aks get-credentials -g ci-logs-dev-aks-configmap-test -n ci-logs-dev-aks-std-prof-config-test1 --admin --overwrite-existing
+                      bash .pipelines/e2e-test-templates/test-forward-auth-optin.sh
 
       # ============================================================
       # Cluster: ci-logs-dev-aks-all-nodes — Deploy via Helm
