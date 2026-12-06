@@ -83,17 +83,21 @@ $K rollout status deploy/ama-logs-multitenancy --timeout=10m
 kubectl wait -n $TENANT pod/logger --for=condition=Ready --timeout=5m
 
 NODE=$(kubectl get pod logger -n $TENANT -o jsonpath='{.spec.nodeName}')
-SENDER=$($K get pods -o json | jq -r --arg n "$NODE" '.items[] | select(.spec.nodeName==$n and any(.metadata.ownerReferences[]?; .kind=="DaemonSet" and .name=="ama-logs")) | .metadata.name')
-RECEIVER=$($K get pods -l rsName=ama-logs-multitenancy -o jsonpath='{.items[0].metadata.name}')
-echo "sender=$SENDER receiver=$RECEIVER node=$NODE"
-[ -n "$SENDER" ] && [ -n "$RECEIVER" ] || { echo "##vso[task.logissue type=error]Sender or receiver pod not found"; exit 1; }
+# Skip pods still terminating from the restart.
+LIVE='.items[] | select(.metadata.deletionTimestamp == null and .status.phase == "Running")'
+SENDER=$($K get pods -o json | jq -r --arg n "$NODE" "$LIVE"' | select(.spec.nodeName==$n and any(.metadata.ownerReferences[]?; .kind=="DaemonSet" and .name=="ama-logs")) | .metadata.name')
+RECEIVERS=$($K get pods -l rsName=ama-logs-multitenancy -o json | jq -r "$LIVE | .metadata.name")
+echo "sender=$SENDER receivers=$(echo $RECEIVERS) node=$NODE"
+[ -n "$SENDER" ] && [ -n "$RECEIVERS" ] || { echo "##vso[task.logissue type=error]Sender or receiver pod not found"; exit 1; }
 
 CONF=/etc/opt/microsoft/docker-cimprov
 $K exec "$SENDER" -c ama-logs -- grep -E '^[[:space:]]+Shared_Key' "$CONF/fluent-bit-azmon-logs_tenant_$TENANT.conf" >/dev/null \
   || { echo "##vso[task.logissue type=error]Sender tenant forward output has no active Shared_Key"; exit 1; }
-$K exec "$RECEIVER" -c ama-logs -- grep -E '^[[:space:]]+Shared_Key' "$CONF/fluent-bit-azmon-logs-svc.conf" >/dev/null \
-  || { echo "##vso[task.logissue type=error]Receiver forward input has no active Shared_Key"; exit 1; }
-for p in "$SENDER" "$RECEIVER"; do
+for r in $RECEIVERS; do
+  $K exec "$r" -c ama-logs -- grep -E '^[[:space:]]+Shared_Key' "$CONF/fluent-bit-azmon-logs-svc.conf" >/dev/null \
+    || { echo "##vso[task.logissue type=error]Receiver $r forward input has no active Shared_Key"; exit 1; }
+done
+for p in "$SENDER" $RECEIVERS; do
   if $K logs "$p" -c ama-logs | grep -E 'refusing to start|shared key is not available'; then
     echo "##vso[task.logissue type=error]$p reported a shared-key startup error"; exit 1
   fi
@@ -107,16 +111,22 @@ ok=false
 for i in $(seq 1 12); do
   sleep 30
   sent=$(metric "$SENDER" fluentbit_output_proc_records_total "azmon_tenant_${TENANT}_forward")
-  recv=$(metric "$RECEIVER" fluentbit_input_records_total input_ama-logs-service_forward)
-  out=$(metric "$RECEIVER" fluentbit_output_proc_records_total output_ama-logs-service_azmon)
+  recv=0; out=0
+  for r in $RECEIVERS; do
+    recv=$((recv + $(metric "$r" fluentbit_input_records_total input_ama-logs-service_forward | cut -d. -f1)))
+    out=$((out + $(metric "$r" fluentbit_output_proc_records_total output_ama-logs-service_azmon | cut -d. -f1)))
+  done
   echo "poll $i: sender forwarded=$sent receiver received=$recv receiver flushed=$out"
   if [ "${sent%.*}" -gt 0 ] && [ "${recv%.*}" -gt 0 ] && [ "${out%.*}" -gt 0 ]; then ok=true; break; fi
 done
 
-echo "Receiver forward/auth log lines:"
-$K exec "$RECEIVER" -c ama-logs -- sh -c 'grep -iE "forward|handshake|shared|auth" /var/opt/microsoft/docker-cimprov/log/fluent-bit-azmon-svc.log | tail -20' || true
-if $K exec "$RECEIVER" -c ama-logs -- grep -iqE 'handshake.*(fail|error)|shared.?key.*(mismatch|fail|invalid)' /var/opt/microsoft/docker-cimprov/log/fluent-bit-azmon-svc.log; then
-  echo "##vso[task.logissue type=error]Receiver logged a forward authentication failure"; exit 1
-fi
+SVCLOG=/var/opt/microsoft/docker-cimprov/log/fluent-bit-azmon-svc.log
+for r in $RECEIVERS; do
+  echo "Receiver $r forward/auth log lines:"
+  $K exec "$r" -c ama-logs -- sh -c "grep -iE 'forward|handshake|shared|auth' $SVCLOG | tail -20" || true
+  if $K exec "$r" -c ama-logs -- grep -iqE 'handshake.*(fail|error)|shared.?key.*(mismatch|fail|invalid)' $SVCLOG; then
+    echo "##vso[task.logissue type=error]Receiver $r logged a forward authentication failure"; exit 1
+  fi
+done
 [ "$ok" = true ] || { echo "##vso[task.logissue type=error]Logs did not flow sender -> receiver -> output with shared-key auth enabled"; exit 1; }
 echo "Forward shared-key opt-in passed: sender and receiver authenticated and logs flowed"
