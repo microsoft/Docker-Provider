@@ -8,6 +8,42 @@ information see the [Code of Conduct FAQ](https://opensource.microsoft.com/codeo
 additional questions or comments.
 
 ## Release History
+### 12/05/2026 -
+##### Version mcr.microsoft.com/azuremonitor/containerinsights/ciprod:3.11.0-<tbd> (linux)
+##### Version mcr.microsoft.com/azuremonitor/containerinsights/ciprod:win-3.11.0-<tbd> (windows)
+- Linux
+  - azurelinux 3.0 (<tbd>)
+  - Golang - 1.27.4
+  - Ruby - 3.3.14
+  - MDSD - 1.46.1
+  - Telegraf - 1.40.4
+  - Fluent-bit - 5.2.1
+  - Fluentd - 1.19.4
+- Windows
+  - Golang - 1.27.4
+  - Ruby - 3.1.1
+  - Windows AMA - 47.14.2
+  - Telegraf - 1.40.3
+  - Fluent-bit - 5.0.3
+  - Fluentd - 1.16.3
+##### Code change log
+## What's Changed
+- Common (Linux + Windows)
+    * Upgrade mdsd to 1.46.1, fluent-bit to 5.2.1 and Ruby to 3.3.14 by @suyadav1 in https://github.com/microsoft/Docker-Provider/pull/1849
+    * chore(deps): Upgrade Go to 1.27.4 and update dependencies by @azure-monitor-assistant in https://github.com/microsoft/Docker-Provider/pull/1841
+    * Upgrade telegraf-agent to 1.40.4 by @azure-monitor-assistant in https://github.com/microsoft/Docker-Provider/pull/1845
+    * fix(windows): build CertificateGenerator on .NET 10 with pinned secure SDK by @zanejohnson-azure in https://github.com/microsoft/Docker-Provider/pull/1842
+    * Use mcr.azure.cn for ama-logs images in Azure China AKS by @suyadav1 in https://github.com/microsoft/Docker-Provider/pull/1843
+
+- Infra
+    * Repin app-monitoring Container Insights template to ci_prod commit by @suyadav1 in https://github.com/microsoft/Docker-Provider/pull/1848
+    * Move AKS Container Insights onboarding scripts to Azure Monitor Profile by @suyadav1 in https://github.com/microsoft/Docker-Provider/pull/1825
+    * ci: publish and sign cidev images on PR (/azp run) builds by @suyadav1 in https://github.com/microsoft/Docker-Provider/pull/1844
+    * fix(ci): preserve compatible Go transitive dependencies by @zanejohnson-azure in https://github.com/microsoft/Docker-Provider/pull/1839
+    * fix(tests): correct release E2E image tag and telemetry checks by @zanejohnson-azure in https://github.com/microsoft/Docker-Provider/pull/1836
+    * fix(tests): update log generator to Azure Linux 3.0 and fix Ruby CI by @zanejohnson-azure in https://github.com/microsoft/Docker-Provider/pull/1838
+    * docs: fill 3.10.0 image tag and Azure Linux version in release notes by @azure-monitor-assistant in https://github.com/microsoft/Docker-Provider/pull/1835
+
 ### 11/11/2026 -
 ##### Version mcr.microsoft.com/azuremonitor/containerinsights/ciprod:3.10.0-ci-prod-11-10-2026-c75cc056 (linux)
 ##### Version mcr.microsoft.com/azuremonitor/containerinsights/ciprod:win-3.10.0-ci-prod-11-10-2026-c75cc056 (windows)
