@@ -3,6 +3,7 @@ require "fileutils"
 require "tmpdir"
 require "rbconfig"
 require "open3"
+require "socket"
 require "json"
 require "yaml"
 
@@ -482,4 +483,38 @@ class TomlParserTest < Minitest::Test
     refute status.success?, "sender started after the key disappeared"
     refute_includes out, "STARTED"
   end
+
+  # The multi-tenancy receiver readiness probe must not open a plain TCP connection to the forward port:
+  # with the opt-in shared key enabled, Fluent Bit logs a handshake error for every such connection.
+  RECEIVER_CHART = File.join(REPO_ROOT, "charts/azuremonitor-containerinsights/templates/ama-logs-deployment-multitenancy.yaml").freeze
+
+  def receiver_readiness_probe_command
+    text = File.read(RECEIVER_CHART)
+    match = text.match(/readinessProbe:\s*\n(?:\s*#[^\n]*\n)*\s+exec:\s*\n\s+command:\s*\n\s+- \/bin\/bash\s*\n\s+- -c\s*\n\s+- \|\n((?:[ ]+[^\n]+\n)+?)\s+initialDelaySeconds/)
+    refute_nil match, "receiver readiness probe must be an exec listen check, not a tcpSocket connect to the forward port"
+    script = match[1].lines.map(&:strip).join("\n")
+    assert_includes script, "P=24225"
+    script
+  end
+
+  def run_receiver_probe(port)
+    Open3.capture3("bash", "--noprofile", "--norc", "-c", receiver_readiness_probe_command.sub("P=24225", "P=#{port}"))
+  end
+
+  def test_receiver_readiness_probe_checks_listener_without_connecting
+    server = TCPServer.new("0.0.0.0", 0)
+    port = server.addr[1]
+    _out, err, status = run_receiver_probe(port)
+    assert status.success?, "probe must pass while the port is listening: #{err}"
+    begin
+      server.accept_nonblock
+      flunk "probe opened a TCP connection to the forward port (causes a handshake error when shared-key auth is on)"
+    rescue IO::WaitReadable
+      # expected: no connection was made
+    end
+    server.close
+    _out, _err, status = run_receiver_probe(port)
+    refute status.success?, "probe must fail when nothing is listening"
+  end
+
 end
