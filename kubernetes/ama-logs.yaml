@@ -923,8 +923,15 @@ spec:
 #             periodSeconds: 60
 #             timeoutSeconds: 15
 #           readinessProbe:
-#             tcpSocket:
-#               port: 24225
+#             # Checks that the forward port is listening without opening a connection (a bare TCP connect makes
+#             # Fluent Bit log a handshake error when shared-key auth is enabled).
+#             exec:
+#               command:
+#                 - /bin/bash
+#                 - -c
+#                 - |
+#                   P=24225
+#                   grep -qiE ":$(printf '%04X' $P) [0-9a-f:]+ 0A " /proc/net/tcp /proc/net/tcp6
 #             initialDelaySeconds: 10
 #             periodSeconds: 30
 #       affinity:
