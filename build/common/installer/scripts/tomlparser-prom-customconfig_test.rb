@@ -71,7 +71,7 @@ class PromCustomConfigTest < Minitest::Test
 
   # Runs the real parser against a config map in a sandbox. The parser reads and writes absolute
   # agent paths, so those prefixes are rewritten to point inside the sandbox.
-  def run_parser(scenario, configmap, resolve_defaults: false)
+  def run_parser(scenario, configmap, resolve_defaults: false, unset_environment_variables: [])
     spec = SCENARIOS.fetch(scenario)
     result = nil
 
@@ -109,6 +109,7 @@ class PromCustomConfigTest < Minitest::Test
                   end
           env[match[1]] = match[2] if match
         end
+        unset_environment_variables.each { |name| env.delete(name) }
         if [:daemonset, :replicaset].include?(scenario)
           npm = File.read(File.join(REPO_ROOT, "build/linux/installer/scripts/tomlparser-npm-config.rb"))
                     .gsub('"/etc/', "\"#{sandbox}/etc/")
@@ -280,6 +281,32 @@ class PromCustomConfigTest < Minitest::Test
     url = 'http://example.test/metrics/\u0024AZMON_DS_PROM_INTERVAL'
     result = run_parser(:daemonset, configmap_for(:daemonset, "urls = [#{url.inspect}]"), resolve_defaults: true)
     assert_includes collect_values(result[:conf], "urls"), url
+  end
+
+  def test_unset_interval_placeholders_use_default_before_strict_telegraf_check
+    binary = ENV["TELEGRAF_WINDOWS_BINARY"]
+
+    { daemonset: "AZMON_DS_PROM_INTERVAL", replicaset: "AZMON_TELEGRAF_CUSTOM_PROM_INTERVAL",
+      sidecar: "AZMON_TELEGRAF_CUSTOM_PROM_INTERVAL" }.each do |scenario, name|
+      result = run_parser(scenario, "", resolve_defaults: true, unset_environment_variables: [name])
+      assert_includes result[:conf], 'interval = "1m"', "#{scenario}: missing interval placeholder was not defaulted"
+      refute_includes result[:conf], "$#{name}", "#{scenario}: missing interval placeholder remains"
+
+      unless binary.nil? || binary.empty?
+        Dir.mktmpdir("telegraf-unset-interval") do |dir|
+          path = File.join(dir, "telegraf.conf")
+          File.write(path, result[:conf].gsub(/^\s*(tls_ca|bearer_token)\s*=.*$/, ""))
+          environment = result[:environment].merge(
+            "NODE_IP" => "127.0.0.1",
+            "KUBERNETES_SERVICE_HOST" => "127.0.0.1",
+            "KUBERNETES_SERVICE_PORT" => "443"
+          )
+          output, status = Open3.capture2e(environment, binary, "config", "check",
+                                            "--strict-env-handling", "--config", path)
+          assert status.success?, "#{scenario} exit=#{status.exitstatus}: #{output}"
+        end
+      end
+    end
   end
 
   def test_linux_config_checks_reject_invalid_prometheus_options

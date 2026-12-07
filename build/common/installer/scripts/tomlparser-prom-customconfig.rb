@@ -33,6 +33,12 @@ if ARGV == ["--resolve-defaults"]
       puts "config::warning:#{name} is not set, commenting out '#{line.strip}' in #{path}"
       "# #{line.strip}"
     end
+    text = text.gsub(/^([ \t]*interval[ \t]*=[ \t]*)"\$(AZMON_DS_PROM_INTERVAL|AZMON_TELEGRAF_CUSTOM_PROM_INTERVAL)"[ \t]*$/) do |line|
+      prefix, name = Regexp.last_match(1), Regexp.last_match(2)
+      next line unless ENV[name].nil?
+      puts "config::warning:#{name} is not set, using 1m for Telegraf interval"
+      "#{prefix}\"1m\""
+    end
     # Non-strict handling left unicode-escaped placeholder dollars literal; strict handling decodes them first.
     text = text.gsub(/(\$*)(\\+)u0024AZMON_/) do |literal|
       dollars, slashes = Regexp.last_match(1), Regexp.last_match(2)
