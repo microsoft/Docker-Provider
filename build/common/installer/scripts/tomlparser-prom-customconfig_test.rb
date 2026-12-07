@@ -256,6 +256,32 @@ class PromCustomConfigTest < Minitest::Test
     end
   end
 
+  def test_literal_agent_placeholders_in_urls_survive_strict_environment_handling
+    binary = ENV["TELEGRAF_WINDOWS_BINARY"]
+    skip "TELEGRAF_WINDOWS_BINARY is not set" if binary.nil? || binary.empty?
+
+    { daemonset: "AZMON_DS_PROM_INTERVAL", replicaset: "AZMON_TELEGRAF_CUSTOM_PROM_INTERVAL" }.each do |scenario, name|
+      %w[$ $$].each do |dollars|
+        url = "http://127.0.0.1:1/metrics/#{dollars}#{name}"
+        result = run_parser(scenario, configmap_for(scenario, "urls = [#{url.inspect}]"), resolve_defaults: true)
+        Dir.mktmpdir("telegraf-literal-placeholder") do |dir|
+          path = File.join(dir, "telegraf.conf")
+          File.write(path, result[:conf].gsub(/^\s*(tls_ca|bearer_token)\s*=.*$/, ""))
+          output, = Open3.capture2e(result[:environment], binary, "--strict-env-handling",
+                                    "--config", path, "--test", "--test-wait", "0")
+          assert_includes output, url, "#{scenario}: strict handling expanded a previously literal placeholder"
+          refute_includes output, url.sub("#{dollars}#{name}", "1m")
+        end
+      end
+    end
+  end
+
+  def test_resolving_defaults_preserves_literal_unicode_escape_text
+    url = 'http://example.test/metrics/\u0024AZMON_DS_PROM_INTERVAL'
+    result = run_parser(:daemonset, configmap_for(:daemonset, "urls = [#{url.inspect}]"), resolve_defaults: true)
+    assert_includes collect_values(result[:conf], "urls"), url
+  end
+
   def test_linux_config_checks_reject_invalid_prometheus_options
     binary = ENV["TELEGRAF_WINDOWS_BINARY"]
     skip "TELEGRAF_WINDOWS_BINARY is not set" if binary.nil? || binary.empty?

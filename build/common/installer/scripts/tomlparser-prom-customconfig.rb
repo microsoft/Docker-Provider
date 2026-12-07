@@ -33,6 +33,13 @@ if ARGV == ["--resolve-defaults"]
       puts "config::warning:#{name} is not set, commenting out '#{line.strip}' in #{path}"
       "# #{line.strip}"
     end
+    # Non-strict handling left unicode-escaped placeholder dollars literal; strict handling decodes them first.
+    text = text.gsub(/(\$*)(\\+)u0024AZMON_/) do |literal|
+      dollars, slashes = Regexp.last_match(1), Regexp.last_match(2)
+      next literal if slashes.length.even?
+      dollars += "$" if slashes.length == 1 && dollars.length.odd?
+      "#{dollars}#{slashes}u0024\\u0024AZMON_"
+    end
     File.write(path, text)
   end
   exit
