@@ -579,6 +579,17 @@ export CLOUD_ENVIRONMENT=$(getClusterCloudEnvironment)
 echo "export CLOUD_ENVIRONMENT=$CLOUD_ENVIRONMENT" >>~/.bashrc
 echo "Cluster Cloud Environment: $CLOUD_ENVIRONMENT"
 
+# curl echoes the --proxy URL, including any user:password, in some errors (e.g. "Unsupported proxy syntax"),
+# so redact URL credentials from its stderr. stdout and the exit code are passed through unchanged.
+curlRedactProxyCreds() {
+      local err rc
+      { err=$(curl "$@" 2>&1 1>&3 3>&-); rc=$?; } 3>&1
+      if [ -n "$err" ]; then
+            printf '%s\n' "$err" | sed -E "s#://[^[:space:]'\"]*@#://<redacted>@#g" >&2
+      fi
+      return $rc
+}
+
 export PROXY_ENDPOINT=""
 # Check for internet connectivity or workspace deletion
 if [ -e "/etc/ama-logs-secret/WSID" ]; then
@@ -651,10 +662,10 @@ if [ -e "/etc/ama-logs-secret/WSID" ]; then
       if [ ! -z "$PROXY_ENDPOINT" ]; then
          if [ -e "/etc/ama-logs-secret/PROXYCERT.crt" ]; then
            echo "Making curl request to oms endpint with domain: $domain and proxy endpoint, and proxy CA cert"
-           curl --max-time 10 https://$workspaceId.oms.$domain/AgentService.svc/LinuxAgentTopologyRequest --proxy $PROXY_ENDPOINT --proxy-cacert /etc/ama-logs-secret/PROXYCERT.crt
+           curlRedactProxyCreds --max-time 10 https://$workspaceId.oms.$domain/AgentService.svc/LinuxAgentTopologyRequest --proxy $PROXY_ENDPOINT --proxy-cacert /etc/ama-logs-secret/PROXYCERT.crt
          else
            echo "Making curl request to oms endpint with domain: $domain and proxy endpoint"
-           curl --max-time 10 https://$workspaceId.oms.$domain/AgentService.svc/LinuxAgentTopologyRequest --proxy $PROXY_ENDPOINT
+           curlRedactProxyCreds --max-time 10 https://$workspaceId.oms.$domain/AgentService.svc/LinuxAgentTopologyRequest --proxy $PROXY_ENDPOINT
          fi
       else
             echo "Making curl request to oms endpint with domain: $domain"
@@ -692,10 +703,10 @@ if [ -e "/etc/ama-logs-secret/WSID" ]; then
                   if [ ! -z "$PROXY_ENDPOINT" ]; then
                     if [ -e "/etc/ama-logs-secret/PROXYCERT.crt" ]; then
                         echo "MCR url check succeeded, retrying oms endpoint with proxy and proxy CA cert..."
-                        curl --max-time 10 https://$workspaceId.oms.$domain/AgentService.svc/LinuxAgentTopologyRequest --proxy $PROXY_ENDPOINT --proxy-cacert /etc/ama-logs-secret/PROXYCERT.crt
+                        curlRedactProxyCreds --max-time 10 https://$workspaceId.oms.$domain/AgentService.svc/LinuxAgentTopologyRequest --proxy $PROXY_ENDPOINT --proxy-cacert /etc/ama-logs-secret/PROXYCERT.crt
                     else
                        echo "MCR url check succeeded, retrying oms endpoint with proxy..."
-                       curl --max-time 10 https://$workspaceId.oms.$domain/AgentService.svc/LinuxAgentTopologyRequest --proxy $PROXY_ENDPOINT
+                       curlRedactProxyCreds --max-time 10 https://$workspaceId.oms.$domain/AgentService.svc/LinuxAgentTopologyRequest --proxy $PROXY_ENDPOINT
                     fi
                   else
                         echo "MCR url check succeeded, retrying oms endpoint..."
