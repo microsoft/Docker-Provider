@@ -40,8 +40,13 @@ stages:
           echo "kubectl already installed: $(kubectl version --client --short || true)"
         fi
         if ! command -v helm >/dev/null 2>&1; then
-          echo "Helm not found. Installing Helm 3"
-          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          echo "Helm not found. Installing Helm from MCR"
+          HELM_IMAGE="mcr.microsoft.com/oss/v2/helm/helm:v3.15.2@sha256:da87c61cbf3d863b125e679df95c6b229dc5fc741db0d886a9027eebe074e5f4"
+          HELM_CONTAINER=$(docker create --platform linux/amd64 "$HELM_IMAGE")
+          docker cp "$HELM_CONTAINER:/usr/bin/helm" ./helm
+          docker rm "$HELM_CONTAINER"
+          sudo install -m 0755 ./helm /usr/local/bin/helm
+          rm ./helm
         else
           echo "Helm already installed: $(helm version --short || true)"
         fi
@@ -91,8 +96,13 @@ stages:
           echo "kubectl already installed: $(kubectl version --client --short || true)"
         fi
         if ! command -v helm >/dev/null 2>&1; then
-          echo "Helm not found. Installing Helm 3"
-          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          echo "Helm not found. Installing Helm from MCR"
+          HELM_IMAGE="mcr.microsoft.com/oss/v2/helm/helm:v3.15.2@sha256:da87c61cbf3d863b125e679df95c6b229dc5fc741db0d886a9027eebe074e5f4"
+          HELM_CONTAINER=$(docker create --platform linux/amd64 "$HELM_IMAGE")
+          docker cp "$HELM_CONTAINER:/usr/bin/helm" ./helm
+          docker rm "$HELM_CONTAINER"
+          sudo install -m 0755 ./helm /usr/local/bin/helm
+          rm ./helm
         else
           echo "Helm already installed: $(helm version --short || true)"
         fi
@@ -193,8 +203,13 @@ stages:
           echo "kubectl already installed: $(kubectl version --client --short || true)"
         fi
         if ! command -v helm >/dev/null 2>&1; then
-          echo "Helm not found. Installing Helm 3"
-          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          echo "Helm not found. Installing Helm from MCR"
+          HELM_IMAGE="mcr.microsoft.com/oss/v2/helm/helm:v3.15.2@sha256:da87c61cbf3d863b125e679df95c6b229dc5fc741db0d886a9027eebe074e5f4"
+          HELM_CONTAINER=$(docker create --platform linux/amd64 "$HELM_IMAGE")
+          docker cp "$HELM_CONTAINER:/usr/bin/helm" ./helm
+          docker rm "$HELM_CONTAINER"
+          sudo install -m 0755 ./helm /usr/local/bin/helm
+          rm ./helm
         else
           echo "Helm already installed: $(helm version --short || true)"
         fi
@@ -244,8 +259,13 @@ stages:
           echo "kubectl already installed: $(kubectl version --client --short || true)"
         fi
         if ! command -v helm >/dev/null 2>&1; then
-          echo "Helm not found. Installing Helm 3"
-          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          echo "Helm not found. Installing Helm from MCR"
+          HELM_IMAGE="mcr.microsoft.com/oss/v2/helm/helm:v3.15.2@sha256:da87c61cbf3d863b125e679df95c6b229dc5fc741db0d886a9027eebe074e5f4"
+          HELM_CONTAINER=$(docker create --platform linux/amd64 "$HELM_IMAGE")
+          docker cp "$HELM_CONTAINER:/usr/bin/helm" ./helm
+          docker rm "$HELM_CONTAINER"
+          sudo install -m 0755 ./helm /usr/local/bin/helm
+          rm ./helm
         else
           echo "Helm already installed: $(helm version --short || true)"
         fi
@@ -295,8 +315,13 @@ stages:
           echo "kubectl already installed: $(kubectl version --client --short || true)"
         fi
         if ! command -v helm >/dev/null 2>&1; then
-          echo "Helm not found. Installing Helm 3"
-          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          echo "Helm not found. Installing Helm from MCR"
+          HELM_IMAGE="mcr.microsoft.com/oss/v2/helm/helm:v3.15.2@sha256:da87c61cbf3d863b125e679df95c6b229dc5fc741db0d886a9027eebe074e5f4"
+          HELM_CONTAINER=$(docker create --platform linux/amd64 "$HELM_IMAGE")
+          docker cp "$HELM_CONTAINER:/usr/bin/helm" ./helm
+          docker rm "$HELM_CONTAINER"
+          sudo install -m 0755 ./helm /usr/local/bin/helm
+          rm ./helm
         else
           echo "Helm already installed: $(helm version --short || true)"
         fi
@@ -346,8 +371,13 @@ stages:
           echo "kubectl already installed: $(kubectl version --client --short || true)"
         fi
         if ! command -v helm >/dev/null 2>&1; then
-          echo "Helm not found. Installing Helm 3"
-          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          echo "Helm not found. Installing Helm from MCR"
+          HELM_IMAGE="mcr.microsoft.com/oss/v2/helm/helm:v3.15.2@sha256:da87c61cbf3d863b125e679df95c6b229dc5fc741db0d886a9027eebe074e5f4"
+          HELM_CONTAINER=$(docker create --platform linux/amd64 "$HELM_IMAGE")
+          docker cp "$HELM_CONTAINER:/usr/bin/helm" ./helm
+          docker rm "$HELM_CONTAINER"
+          sudo install -m 0755 ./helm /usr/local/bin/helm
+          rm ./helm
         else
           echo "Helm already installed: $(helm version --short || true)"
         fi

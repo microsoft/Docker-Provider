@@ -64,7 +64,7 @@ parameters:
   default: []
 - name: helmImage
   type: string
-  default: 'mcr.microsoft.com/oss/v2/helm/helm:v4.3.3-2@sha256:1239d529a007b9070878e758fd9c157f8825c4de0a24807aeab43d1cc2360551'
+  default: 'mcr.microsoft.com/oss/v2/helm/helm:v3.15.2@sha256:da87c61cbf3d863b125e679df95c6b229dc5fc741db0d886a9027eebe074e5f4'
 
 jobs:
 - deployment: Deploy_AmaLogs_${{ replace(parameters.clusterName, '-', '_') }}
@@ -154,5 +154,5 @@ jobs:
             ${{ else }}:
               overrideValues: 'global.commonGlobals.CloudEnvironment=${{ parameters.cloudEnvironment }},global.commonGlobals.Region=${{ parameters.region }},global.commonGlobals.Versions.Kubernetes=$(K8S_VERSION),Azure.Cluster.ResourceId=$(AKS_RESOURCE_ID),OmsAgent.aksResourceID=$(AKS_RESOURCE_ID),OmsAgent.accessTokenSecretName=${{ parameters.accessTokenSecretName }},OmsAgent.workspaceID=${{ parameters.workspaceId }},OmsAgent.imageRepository=${{ parameters.imageRepository }},OmsAgent.imageTagLinux=${{ parameters.amalogsLinuxImage }},OmsAgent.imageTagWindows=${{ parameters.amalogsWindowsImage }}'
             waitForExecution: false
-            arguments: '--timeout 10m --install --server-side=true --force-conflicts'
+            arguments: '--timeout 10m --install'
             
