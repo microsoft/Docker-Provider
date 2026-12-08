@@ -29,6 +29,7 @@ variables:
   # Microsoft-built ORAS and Trivy from MCR, pinned by digest; binaries are copied out onto the agent.
   ORAS_IMAGE: 'mcr.microsoft.com/oss/v2/oras-project/oras:v1.4.0-3@sha256:f35cc587e46e623e1eb2b81b7d5c643acd264e229708db55b5575c57665d5c4c'
   TRIVY_IMAGE: 'mcr.microsoft.com/oss/v2/aquasecurity/trivy:v0.76.2-3@sha256:5fc77a14af53a2ece5f6ea6a139af07809081435657e3fc2bbefcef279a559a9'
+  HELM_IMAGE: 'mcr.microsoft.com/oss/v2/helm/helm:v4.3.3-2@sha256:1239d529a007b9070878e758fd9c157f8825c4de0a24807aeab43d1cc2360551'
   IS_PR: $[eq(variables['Build.Reason'], 'PullRequest')]
   IS_MAIN_BRANCH: $[eq(variables['Build.SourceBranchName'], 'ci_prod')]
   appRegistrationClientId: $[variables['APP_REGISTRATION_CLIENT_ID']]
@@ -1003,10 +1004,15 @@ extends:
             artifactName: helm-chart-drop
             condition: and(succeeded(), eq(variables.IS_PR, false), eq(variables.IS_MAIN_BRANCH, true))
         steps:
-        - task: HelmInstaller@1
+        - bash: |
+            set -euo pipefail
+            HELM_CONTAINER=$(docker create --platform linux/amd64 "$(HELM_IMAGE)")
+            docker cp "$HELM_CONTAINER:/usr/bin/helm" ./helm
+            docker rm "$HELM_CONTAINER"
+            sudo install -m 0755 ./helm /usr/local/bin/helm
+            rm ./helm
+            helm version
           displayName: "Install Helm"
-          inputs:
-            helmVersionToInstall: 'latest'
         - bash: |
             set -e
             mkdir -p $(Build.ArtifactStagingDirectory)/helm-chart

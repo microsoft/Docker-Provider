@@ -62,6 +62,9 @@ parameters:
 - name: dependsOn
   type: object
   default: []
+- name: helmImage
+  type: string
+  default: 'mcr.microsoft.com/oss/v2/helm/helm:v4.3.3-2@sha256:1239d529a007b9070878e758fd9c157f8825c4de0a24807aeab43d1cc2360551'
 
 jobs:
 - deployment: Deploy_AmaLogs_${{ replace(parameters.clusterName, '-', '_') }}
@@ -107,10 +110,15 @@ jobs:
             echo "----- generated Chart.yaml -----"
             cat Chart.yaml
           displayName: 'Generate Chart.yaml and values.yaml from templates'
-        - task: HelmInstaller@1
+        - bash: |
+            set -euo pipefail
+            HELM_CONTAINER=$(docker create --platform linux/amd64 "${{ parameters.helmImage }}")
+            docker cp "$HELM_CONTAINER:/usr/bin/helm" ./helm
+            docker rm "$HELM_CONTAINER"
+            sudo install -m 0755 ./helm /usr/local/bin/helm
+            rm ./helm
+            helm version
           displayName: Install Helm
-          inputs:
-            helmVersionToInstall: 'latest'
         - task: AzureCLI@2
           displayName: 'Detect Kubernetes Version'
           inputs:
