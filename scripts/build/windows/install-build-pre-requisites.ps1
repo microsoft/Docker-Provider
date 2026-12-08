@@ -13,22 +13,37 @@ function Install-Go {
         exit 1
     }
 
-   $url = "https://go.dev/dl/go1.23.8.windows-amd64.msi"
-   $output = Join-Path -Path $tempGo -ChildPath "go1.23.8.windows-amd64.msi"
-   Write-Host("downloading go msi into directory path : " + $output + "  ...")
+   # Microsoft build of Go, pinned by SHA256; the repo's go.mod files require this version.
+   $goZip = "go1.27.4-20261110.2.windows-amd64.zip"
+   $url = "https://download.visualstudio.microsoft.com/download/pr/b32709ee-0545-4d3f-913f-bf51b626be52/047873dd94d8bdb8e5298a6f465c1d82/$goZip"
+   $expectedSha256 = "4f8e74152881060f4f5173c27fb43d1c94287cae305c54548fcccb6e2d9f628f"
+   $output = Join-Path -Path $tempGo -ChildPath $goZip
+   Write-Host("downloading go zip into directory path : " + $output + "  ...")
    Invoke-WebRequest -Uri $url -OutFile $output -ErrorAction Stop
-   Write-Host("downloading of go msi into directory path : " + $output + "  completed")
+   $actualSha256 = (Get-FileHash -Path $output -Algorithm SHA256).Hash.ToLowerInvariant()
+   if ($actualSha256 -ne $expectedSha256) {
+       Write-Host("go zip SHA256 mismatch. expected: " + $expectedSha256 + " actual: " + $actualSha256) -ForegroundColor Red
+       exit 1
+   }
+   Write-Host("downloading of go zip into directory path : " + $output + "  completed")
 
-   # install go lang
    Write-Host("installing go ...")
-   Start-Process msiexec.exe -Wait -ArgumentList '/I ', $output, '/quiet'
+   $goRoot = Join-Path -Path $env:SYSTEMDRIVE -ChildPath "go"
+   if (Test-Path -Path $goRoot) {
+       Remove-Item -Path $goRoot -Recurse -Force -ErrorAction Stop
+   }
+   Expand-Archive -Path $output -DestinationPath $env:SYSTEMDRIVE -Force -ErrorAction Stop
    Write-Host("installing go completed")
 
    Write-Host "updating PATH variable"
-   $GoPath = Join-Path -Path $env:SYSTEMDRIVE -ChildPath "GO"
-   $path = $env:PATH + ";=" + $GoPath
+   $goBin = Join-Path -Path $goRoot -ChildPath "bin"
+   $path = $goBin + ";" + $env:PATH
    [System.Environment]::SetEnvironmentVariable("PATH", $path, "PROCESS")
    [System.Environment]::SetEnvironmentVariable("PATH", $path, "USER")
+   # Later pipeline steps don't inherit this process's PATH; GOTOOLCHAIN=local blocks the public toolchain auto-download.
+   Write-Host "##vso[task.prependpath]$goBin"
+   Write-Host "##vso[task.setvariable variable=GOTOOLCHAIN]local"
+   & (Join-Path -Path $goBin -ChildPath "go.exe") version
 }
 
 function Build-Dependencies {
