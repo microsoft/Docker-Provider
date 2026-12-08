@@ -248,4 +248,13 @@ Copy-Item -Path $rubyplugindir -Destination $publishdir -Recurse -Force
 Get-ChildItem $Path | Where{$_.Name -Match ".*_test\.rb"} | Remove-Item
 Write-Host("successfully copied ruby source files from :" + $rubyplugindir + "  to  :" + $publishdir + " ") -ForegroundColor Green
 
+$rubyruntimedir = Join-Path -Path $publishdir -ChildPath "rubyruntime"
+if ($IsWindows -eq $false) {
+    # $IsWindows is undefined (Windows) on Windows PowerShell 5.1.
+    Write-Warning "Skipping Ruby staging on non-Windows; run build\windows\stage-ruby.ps1 -Destination $rubyruntimedir on Windows before docker build."
+} else {
+    # Throws (failing the build) if the Ruby on PATH is not 3.3 x64-mingw-ucrt or a gem fails to install.
+    & (Join-Path -Path $builddir -ChildPath "windows\stage-ruby.ps1") -Destination $rubyruntimedir
+}
+
 Set-Location $currentdir

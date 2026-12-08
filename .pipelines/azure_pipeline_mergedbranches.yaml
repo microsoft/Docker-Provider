@@ -426,7 +426,17 @@ extends:
           inputs:
             targetType: 'filePath'
             filePath: $(System.DefaultWorkingDirectory)/scripts/build/windows/install-build-pre-requisites.ps1
+            arguments: '-UsePreinstalledDocker'
           displayName: 'install prereqs'
+        # The 1ES image's toolcache Ruby and C:\msys64 replace Chocolatey Ruby/MSYS2 in the Dockerfile;
+        # build\windows\stage-ruby.ps1 (called by Makefile.ps1) stages it with the gems into the image.
+        - task: UseRubyVersion@0
+          displayName: 'Use preinstalled Ruby 3.3'
+          inputs:
+            versionSpec: '3.3'
+            addToPath: true
+        - script: ridk install 2 3
+          displayName: 'Install MSYS2 UCRT toolchain for native gems'
         - task: CodeQL3000Init@0
           condition: eq(variables.IS_MAIN_BRANCH, true)
         - task: NuGetAuthenticate@1
@@ -489,7 +499,7 @@ extends:
               echo "Extract fluent-bit"
               docker cp signingContainer:C:\opt\fluent-bit .
               echo "Extract Ruby"
-              docker cp signingContainer:C:\ruby31 .
+              docker cp signingContainer:C:\ruby33 .
               echo "Extract telegraf"
               docker cp signingContainer:C:\opt\telegraf\telegraf.exe .
               echo "Extract out oms"
@@ -613,7 +623,7 @@ extends:
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/BouncyCastle.Crypto.dll pushContainer:C:\opt\amalogswindows\certgenerator\BouncyCastle.Crypto.dll
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/Newtonsoft.Json.dll pushContainer:C:\opt\amalogswindows\certgenerator\Newtonsoft.Json.dll
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/fluent-bit/. pushContainer:C:\opt\fluent-bit/
-              docker cp $(Build.ArtifactStagingDirectory)/ossSigning/ruby31/. pushContainer:C:\ruby31/
+              docker cp $(Build.ArtifactStagingDirectory)/ossSigning/ruby33/. pushContainer:C:\ruby33/
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/telegraf.exe pushContainer:C:\opt\telegraf\telegraf.exe
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/out_oms.so pushContainer:C:\opt\amalogswindows\out_oms.so
               docker commit pushContainer ${{ variables.repoImageName }}:$(windowsImageTag)-$(windows2019BaseImageVersion)
@@ -649,7 +659,17 @@ extends:
           inputs:
             targetType: 'filePath'
             filePath: $(System.DefaultWorkingDirectory)/scripts/build/windows/install-build-pre-requisites.ps1
+            arguments: '-UsePreinstalledDocker'
           displayName: 'install prereqs'
+        # The 1ES image's toolcache Ruby and C:\msys64 replace Chocolatey Ruby/MSYS2 in the Dockerfile;
+        # build\windows\stage-ruby.ps1 (called by Makefile.ps1) stages it with the gems into the image.
+        - task: UseRubyVersion@0
+          displayName: 'Use preinstalled Ruby 3.3'
+          inputs:
+            versionSpec: '3.3'
+            addToPath: true
+        - script: ridk install 2 3
+          displayName: 'Install MSYS2 UCRT toolchain for native gems'
         - task: CodeQL3000Init@0
           condition: eq(variables.IS_MAIN_BRANCH, true)
         - task: NuGetAuthenticate@1
@@ -701,7 +721,7 @@ extends:
               echo "Extract fluent-bit"
               docker cp signingContainer:C:\opt\fluent-bit .
               echo "Extract Ruby"
-              docker cp signingContainer:C:\ruby31 .
+              docker cp signingContainer:C:\ruby33 .
               echo "Extract telegraf"
               docker cp signingContainer:C:\opt\telegraf\telegraf.exe .
               echo "Extract out oms"
@@ -825,7 +845,7 @@ extends:
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/BouncyCastle.Crypto.dll pushContainer:C:\opt\amalogswindows\certgenerator\BouncyCastle.Crypto.dll
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/Newtonsoft.Json.dll pushContainer:C:\opt\amalogswindows\certgenerator\Newtonsoft.Json.dll
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/fluent-bit/. pushContainer:C:\opt\fluent-bit/
-              docker cp $(Build.ArtifactStagingDirectory)/ossSigning/ruby31/. pushContainer:C:\ruby31/
+              docker cp $(Build.ArtifactStagingDirectory)/ossSigning/ruby33/. pushContainer:C:\ruby33/
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/telegraf.exe pushContainer:C:\opt\telegraf\telegraf.exe
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/out_oms.so pushContainer:C:\opt\amalogswindows\out_oms.so
               docker commit pushContainer ${{ variables.repoImageName }}:$(windowsImageTag)-$(windows2022BaseImageVersion)

@@ -1,3 +1,7 @@
+param(
+    [switch]$UsePreinstalledDocker
+)
+
 function Build-Dependencies {
     $tempDir =  $env:TEMP
     if ($false -eq (Test-Path -Path $tempDir)) {
@@ -136,8 +140,17 @@ Build-Dependencies
 Write-Host "Install .NET SDK pinned by CertificateGenerator global.json"
 Install-DotNetCoreSDK
 
-Write-Host "Install Docker"
-Install-Docker
+if ($UsePreinstalledDocker) {
+    # 1ES managed agents ship Docker; fail rather than download Docker Desktop if it is missing.
+    docker version
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Preinstalled Docker not found or not running on this agent" -ForegroundColor Red
+        exit 1
+    }
+} else {
+    Write-Host "Install Docker"
+    Install-Docker
+}
 
 Write-Host "Install cmetrics library"
 Install-cmetrics
