@@ -24,7 +24,7 @@ variables:
   # QEMU used to emulate linux/arm64 during the multi-arch docker build. Keep this current:
   # older QEMU builds make the emulated gcc segfault at random while compiling ruby native
   # gem extensions. MCR mirror of tonistiigi/binfmt, used to avoid Docker Hub rate limiting.
-  QEMU_BINFMT_IMAGE: 'mcr.microsoft.com/mirror/docker/tonistiigi/binfmt:qemu-v9.2.2-52'
+  QEMU_BINFMT_IMAGE: 'mcr.microsoft.com/mirror/docker/tonistiigi/binfmt:qemu-v9.2.2-52@sha256:1b804311fe87047a4c96d38b4b3ef6f62fca8cd125265917a9e3dc3c996c39e6'
   # Microsoft-built ORAS and Trivy from MCR, pinned by digest; binaries are copied out onto the agent.
   ORAS_IMAGE: 'mcr.microsoft.com/oss/v2/oras-project/oras:v1.4.0-3@sha256:f35cc587e46e623e1eb2b81b7d5c643acd264e229708db55b5575c57665d5c4c'
   TRIVY_IMAGE: 'mcr.microsoft.com/oss/v2/aquasecurity/trivy:v0.76.2-3@sha256:5fc77a14af53a2ece5f6ea6a139af07809081435657e3fc2bbefcef279a559a9'
@@ -236,7 +236,7 @@ extends:
               # tonistiigi/binfmt tracks current QEMU releases and is what docker/setup-qemu-action uses.
               # Pulled from the MCR mirror to avoid Docker Hub rate limiting.
               docker run --rm --privileged $(QEMU_BINFMT_IMAGE) --uninstall 'qemu-*' || true
-              docker run --rm --privileged $(QEMU_BINFMT_IMAGE) --install all || exit 1
+              docker run --rm --privileged $(QEMU_BINFMT_IMAGE) --install arm64 || exit 1
               # fail fast (instead of 30+ minutes into the arm64 build) if emulation is not usable.
               # NOTE: this script does not run under 'set -e', so check explicitly.
               docker run --rm --platform linux/arm64 mcr.microsoft.com/azurelinux/base/core:3.0 uname -m || exit 1
@@ -337,19 +337,14 @@ extends:
               docker rm "$TRIVY_CONTAINER"
               sudo install -m 0755 ./trivy /usr/local/bin/trivy
               rm ./trivy
-              PRIMARY_TRIVY_DB_REPOSITORY="ghcr.io/aquasecurity/trivy-db"
-              SECONDARY_TRIVY_DB_REPOSITORY="public.ecr.aws/aquasecurity/trivy-db"
-              PRIMARY_TRIVY_JAVA_DB_REPOSITORY="ghcr.io/aquasecurity/trivy-java-db"
-              SECONDARY_TRIVY_JAVA_DB_REPOSITORY="public.ecr.aws/aquasecurity/trivy-java-db"
-              # Set initial repositories to primary
-              export TRIVY_DB_REPOSITORY=$PRIMARY_TRIVY_DB_REPOSITORY
-              export TRIVY_JAVA_DB_REPOSITORY=$PRIMARY_TRIVY_JAVA_DB_REPOSITORY
+              export TRIVY_DB_REPOSITORY="mcr.microsoft.com/mirror/ghcr/aquasecurity/trivy-db"
+              export TRIVY_JAVA_DB_REPOSITORY="mcr.microsoft.com/mirror/ghcr/aquasecurity/trivy-java-db"
               # Function to run Trivy scan and handle output
               run_trivy_scan() {
                   trivy image --exit-code 0 --ignore-unfixed --no-progress --severity HIGH,CRITICAL,MEDIUM "${{ variables.repoImageName }}:$(linuxImagetag)" > trivy_output.log 2>&1
                   return $?
               }
-              # Attempt scan up to 5 times with repository fallback
+              # Attempt scan up to 5 times
               for i in {1..5}; do
                   echo "Running Trivy scan attempt $i"
                   # Run the Trivy scan and capture exit code
@@ -360,12 +355,6 @@ extends:
                       echo "Trivy scan succeeded."
                       cat trivy_output.log
                       break
-                  fi
-                  # If the first attempt fails, switch to secondary repositories
-                  if [ $i -eq 1 ]; then
-                      echo "Primary repositories failed with an error. Switching to secondary repositories."
-                      export TRIVY_DB_REPOSITORY=$SECONDARY_TRIVY_DB_REPOSITORY
-                      export TRIVY_JAVA_DB_REPOSITORY=$SECONDARY_TRIVY_JAVA_DB_REPOSITORY
                   fi
                   # Log and wait before retrying if an error occurred
                   echo "Error: Trivy scan attempt $i failed. Retrying ($i/5)"
@@ -880,23 +869,49 @@ extends:
           inputs:
             BuildDropPath: '$(Build.ArtifactStagingDirectory)/windows'
             DockerImagesToScan: 'mcr.microsoft.com/windows/servercore:ltsc2019,mcr.microsoft.com/windows/servercore:ltsc2022,${{ variables.repoImageName }}:$(windowsImageTag)'
-        - powershell: |
-            curl.exe -sLO  "https://github.com/oras-project/oras/releases/download/v1.0.0/oras_1.0.0_windows_amd64.zip"
-            $currentDirectory = Get-Location
-            Expand-Archive -Path $currentDirectory\oras_1.0.0_windows_amd64.zip -DestinationPath . -Force
-            New-Item -ItemType Directory -Force -Path $env:USERPROFILE\bin
-            Copy-Item -Path $currentDirectory\oras.exe -Destination "$env:USERPROFILE\bin\"
-            $env:PATH = "$env:USERPROFILE\bin;$env:PATH"
-            $output = oras manifest fetch ${{ variables.repoImageName }}:$(windowsImageTag) --descriptor
-            $outputObject = $output | ConvertFrom-Json
-            $payload = @{
-                targetArtifact = $outputObject
-            } | ConvertTo-Json -Depth 2
-            $utf8NoBomEncoding = New-Object System.Text.UTF8Encoding $false
-            [System.IO.File]::WriteAllLines("$(Build.ArtifactStagingDirectory)/windows/payload.json", $payload, $utf8NoBomEncoding)
-            Get-Content "$(Build.ArtifactStagingDirectory)/windows/payload.json"
-          workingDirectory: $(Build.ArtifactStagingDirectory)/windows
-          displayName: "Install oras and build the payload json file"
+        - task: AntiMalware@4
+          displayName: 'Run MpCmdRun.exe'
+          inputs:
+            InputType: Basic
+            ScanType: CustomScan
+            FileDirPath: '$(Build.ArtifactStagingDirectory)'
+            DisableRemediation: false
+            AcceptableOutdatedSignatureInHours: 72
+
+      - job: sign_windows_image
+        displayName: "Sign and annotate Windows image"
+        dependsOn:
+        - common
+        - build_windows_multi_arc
+        pool:
+          name: Azure-Pipelines-CI-Test-EO
+          image: ci-1es-managed-ubuntu-2204
+          os: linux
+        variables:
+          windowsImageTag: $[ dependencies.common.outputs['setup.windowsImageTag'] ]
+        steps:
+        - task: AzureCLI@2
+          displayName: "Log in to ACR and create Windows signing payload"
+          inputs:
+            azureSubscription: ${{ variables.armServiceConnectionName }}
+            scriptType: bash
+            scriptLocation: inlineScript
+            inlineScript: |
+              set -euo pipefail
+              az account set -s ${{ variables.subscription }}
+              az acr login -n ${{ variables.containerRegistry }}
+              mkdir -p "$(Build.ArtifactStagingDirectory)/windows"
+              ORAS_CONTAINER=$(docker create --platform linux/amd64 "$(ORAS_IMAGE)")
+              trap 'docker rm -f "$ORAS_CONTAINER" >/dev/null 2>&1 || true' EXIT
+              docker cp "$ORAS_CONTAINER:/usr/bin/oras" ./oras
+              docker rm "$ORAS_CONTAINER"
+              trap - EXIT
+              sudo install -m 0755 ./oras /usr/local/bin/oras
+              rm ./oras
+              oras version
+              TARGET_ARTIFACT=$(oras manifest fetch ${{ variables.repoImageName }}:$(windowsImageTag) --descriptor)
+              printf '{"targetArtifact":%s}\n' "$TARGET_ARTIFACT" > "$(Build.ArtifactStagingDirectory)/windows/payload.json"
+              cat "$(Build.ArtifactStagingDirectory)/windows/payload.json"
           condition: succeeded()
         - task: EsrpCodeSigning@6
           condition: succeeded()
@@ -932,26 +947,23 @@ extends:
             MaxRetryAttempts: '5'
             PendingAnalysisWaitTimeoutMinutes: '5'
           displayName: 'Esrp Image Signing for windows image'
-        - powershell: |
-            $env:PATH = "$env:USERPROFILE\bin;$env:PATH"
-            oras attach ${{ variables.repoImageName }}:$(windowsImageTag) --artifact-type application/vnd.cncf.notary.signature ./payload.json:application/cose -a io.cncf.notary.x509chain.thumbprint#S256=[\"49D6CD5DB42623144D6990AA1669CE5D97F1F3D7\"]
+        - bash: |
+            set -euo pipefail
+            oras attach ${{ variables.repoImageName }}:$(windowsImageTag) \
+              --artifact-type 'application/vnd.cncf.notary.signature' \
+              ./payload.json:application/cose \
+              -a 'io.cncf.notary.x509chain.thumbprint#S256=["49D6CD5DB42623144D6990AA1669CE5D97F1F3D7"]'
           workingDirectory: $(Build.ArtifactStagingDirectory)/windows
-          displayName: "Run oras attach"
+          displayName: "Attach Windows image signature"
           condition: succeeded()
-        - powershell: |
-            $env:PATH = "$env:USERPROFILE\bin;$env:PATH"
-            oras attach ${{ variables.repoImageName }}:$(windowsImageTag) --artifact-type 'application/vnd.microsoft.artifact.lifecycle' --annotation "vnd.microsoft.artifact.lifecycle.end-of-life.date=$(powershell -Command "(Get-Date).AddHours(-1).ToString('yyyy-MM-ddTHH:mm:ssZ')")"
+        - bash: |
+            set -euo pipefail
+            oras attach ${{ variables.repoImageName }}:$(windowsImageTag) \
+              --artifact-type 'application/vnd.microsoft.artifact.lifecycle' \
+              --annotation "vnd.microsoft.artifact.lifecycle.end-of-life.date=$(date -u -d '-1 hour' +'%Y-%m-%dT%H:%M:%SZ')"
           workingDirectory: $(Build.ArtifactStagingDirectory)/windows
-          displayName: "Run oras attach"
+          displayName: "Attach Windows image lifecycle annotation"
           condition: succeeded()
-        - task: AntiMalware@4
-          displayName: 'Run MpCmdRun.exe'
-          inputs:
-            InputType: Basic
-            ScanType: CustomScan
-            FileDirPath: '$(Build.ArtifactStagingDirectory)'
-            DisableRemediation: false
-            AcceptableOutdatedSignatureInHours: 72
 
       - job: helm_chart
         displayName: "Package and Publish Helm Chart"

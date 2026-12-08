@@ -71,18 +71,18 @@ install_docker_buildx()
     sudo mv buildx-v* $HOME/.docker/cli-plugins
 
     # install the emulator support.
-    # NOTE: `--install all` pins the QEMU binaries from this image into the kernel via binfmt_misc,
-    # so the image tag decides which QEMU actually emulates arm64. tonistiigi/binfmt tracks current
+    # NOTE: `--install arm64` pins the QEMU binary from this image into the kernel via binfmt_misc,
+    # so the pinned image reference decides which QEMU actually emulates arm64. tonistiigi/binfmt tracks current
     # QEMU releases; the previously used multiarch/qemu-user-static image is abandoned (QEMU 7.2) and
     # the apt qemu-user-static it sat on is frozen at QEMU 6.2 on ubuntu-22.04. On those, the emulated
     # gcc segfaults at random while compiling the ruby native gem extensions in
-    # kubernetes/linux/setup.sh. Keep this tag in sync with QEMU_BINFMT_IMAGE in
+    # kubernetes/linux/setup.sh. Keep this reference in sync with QEMU_BINFMT_IMAGE in
     # .pipelines/azure_pipeline_mergedbranches.yaml.
-    QEMU_BINFMT_IMAGE="mcr.microsoft.com/mirror/docker/tonistiigi/binfmt:qemu-v9.2.2-52"
+    QEMU_BINFMT_IMAGE="mcr.microsoft.com/mirror/docker/tonistiigi/binfmt:qemu-v9.2.2-52@sha256:1b804311fe87047a4c96d38b4b3ef6f62fca8cd125265917a9e3dc3c996c39e6"
     # '|| true' because this script runs under 'set -e' and the uninstall is a no-op (and may
     # report failure) on a machine that has no emulators registered yet
     docker run --rm --privileged ${QEMU_BINFMT_IMAGE} --uninstall 'qemu-*' || true
-    docker run --rm --privileged ${QEMU_BINFMT_IMAGE} --install all
+    docker run --rm --privileged ${QEMU_BINFMT_IMAGE} --install arm64
 
     docker buildx create --name testbuilder
     docker buildx use testbuilder

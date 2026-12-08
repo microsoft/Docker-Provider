@@ -178,7 +178,7 @@ function Install-cmetrics() {
 # https://stackoverflow.com/questions/28682642/powershell-why-is-using-invoke-webrequest-much-slower-than-a-browser-download
 $ProgressPreference = 'SilentlyContinue'
 
-Write-Host "Install GO 1.23.8 version"
+Write-Host "Install Microsoft Go 1.27.4 version"
 Install-Go
 Write-Host "Install Build dependencies"
 Build-Dependencies

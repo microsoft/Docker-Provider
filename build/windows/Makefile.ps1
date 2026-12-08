@@ -155,6 +155,13 @@ if ($isCDPxEnvironment) {
     [System.Environment]::SetEnvironmentVariable("GOBIN", "", [System.EnvironmentVariableTarget]::PROCESS)
   }
 
+  if ($env:TF_BUILD -eq "True") {
+    if ([string]::IsNullOrWhiteSpace($env:GOPROXY_DOCKER_DEFAULT_NETWORK)) {
+      throw "The 1ES centralized Go proxy is unavailable; refusing to download Go modules from the public default proxy."
+    }
+    $env:GOPROXY = $env:GOPROXY_DOCKER_DEFAULT_NETWORK
+  }
+
   Write-Host("getting latest go modules ...")
   go  get
   Write-Host("successfully got latest go modules") -ForegroundColor Green
@@ -165,9 +172,14 @@ if ($isCDPxEnvironment) {
   Set-Location -Path $inputdir
 
   Write-Host("Installing the cmetrics-go package")
-  git clone https://github.com/calyptia/cmetrics-go.git
-  Set-Location -Path $inputdir\cmetrics-go
-  git checkout v0.1.7
+  $moduleInfo = go mod download -json github.com/calyptia/cmetrics-go@v0.1.9 | ConvertFrom-Json
+  if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($moduleInfo.Dir)) {
+    throw "Failed to download github.com/calyptia/cmetrics-go@v0.1.9 through GOPROXY."
+  }
+  $cmetricsGoPath = Join-Path -Path $inputdir -ChildPath "cmetrics-go"
+  New-Item -Path $cmetricsGoPath -ItemType Directory -ErrorAction Stop | Out-Null
+  Get-ChildItem -LiteralPath $moduleInfo.Dir -Force | Copy-Item -Destination $cmetricsGoPath -Recurse -Force
+  Set-Location -Path $cmetricsGoPath
   cp $inputdir\cmetrics_windows.go .
 
   Set-Location -Path $inputdir
