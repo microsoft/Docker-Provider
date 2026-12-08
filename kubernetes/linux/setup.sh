@@ -12,24 +12,13 @@ fi
 sudo tdnf install ca-certificates-microsoft -y
 sudo update-ca-trust
 
-# arm64 build breaks intermittently when installing ruby from global packages, so installing it from mariner packages
-# the mariner package version is behind the global packages so we are using different versions for arm64 and x86_64
-if [ "$ARCH" == "arm64" ]; then
-    sudo tdnf install ruby-3.3.5-7.azl3.aarch64 -y
-    sudo tdnf install zlib-devel openssl-devel -y
-else
-    tdnf install -y gcc patch bzip2 openssl-devel libyaml-devel libffi-devel readline-devel zlib-devel gdbm-devel ncurses-devel
-    wget https://github.com/rbenv/ruby-build/archive/refs/tags/v20251023.tar.gz -O ruby-build.tar.gz
-    tar -xzf ruby-build.tar.gz
-    PREFIX=/usr/local ./ruby-build-*/install.sh
-    ruby-build 3.3.10 /usr -v
-
-    rm ruby-build.tar.gz
-fi
+# install ruby from the Azure Linux base repo on packages.microsoft.com for both amd64 and arm64
+# zlib-devel is needed to build the zlib gem native extension reinstalled below
+sudo tdnf install ruby-3.3.14-12.azl3 zlib-devel openssl-devel -y
 
 # remove unused default gem openssl, find as they have some known vulns
-rm /usr/lib/ruby/gems/3.3.0/specifications/default/openssl-3.2.0.gemspec
-rm -rf /usr/lib/ruby/gems/3.3.0/gems/openssl-3.2.0
+rm /usr/lib/ruby/gems/3.3.0/specifications/default/openssl-3.2.4.gemspec
+rm -rf /usr/lib/ruby/gems/3.3.0/gems/openssl-3.2.4
 rm /usr/lib/ruby/gems/3.3.0/specifications/default/find-0.2.0.gemspec
 rm -rf /usr/lib/ruby/gems/3.3.0/gems/find-0.2.0
 rm /usr/lib/ruby/gems/3.3.0/specifications/default/rdoc-6.6.3.1.gemspec
@@ -41,7 +30,7 @@ gem uninstall net-imap --force
 # remove rexml gem as it has a known CVE (CVE-2025-58767) and is not used by the agent
 gem uninstall rexml --force
 
-sudo tdnf install -y azure-mdsd-1.42.0
+sudo tdnf install -y azure-mdsd-1.46.1
 cp -f $TMPDIR/mdsd.xml /etc/mdsd.d
 cp -f $TMPDIR/envmdsd /etc/mdsd.d
 rm /usr/sbin/telegraf
@@ -63,7 +52,7 @@ sudo tdnf install jq-1.7.1-1.azl3 -y
 #used to setcaps for ruby process to read /proc/env
 sudo tdnf install libcap -y
 
-sudo tdnf install telegraf-agent-1.40.3 -y
+sudo tdnf install telegraf-agent-1.40.4 -y
 telegraf_version=$(sudo tdnf list installed | grep telegraf | awk '{print $2}')
 echo "telegraf $telegraf_version" >> packages_version.txt
 mv /usr/bin/telegraf-agent /opt/telegraf
@@ -74,7 +63,7 @@ docker_cimprov_version=$(sudo tdnf list installed | grep docker-cimprov | awk '{
 echo "DOCKER_CIMPROV_VERSION=$docker_cimprov_version" >> packages_version.txt
 
 #install fluent-bit
-sudo tdnf install azcu-fluent-bit-5.1.2 -y
+sudo tdnf install azcu-fluent-bit-5.2.1 -y
 echo "$(fluent-bit --version)" >> packages_version.txt
 
 # Retry wrapper for gem install commands.
@@ -116,28 +105,13 @@ gem_install_with_retry ipaddress --no-document
 gem_install_with_retry jwt -v "3.2.0" --no-document
 gem_install_with_retry racc --no-document
 
-# Replace the bundled resolver to fix CVE-2026-80212 and CVE-2026-80213.
-# Ruby 3.3.5 (arm64) bundles 0.3.0; Ruby 3.3.10 (amd64) bundles 0.3.1.
-gem_install_with_retry resolv -v "0.3.2" --no-document
-rm -f /usr/lib/ruby/gems/3.3.0/specifications/default/resolv-0.3.0.gemspec /usr/lib/ruby/gems/3.3.0/specifications/default/resolv-0.3.1.gemspec || exit 1
-rm -rf /usr/lib/ruby/gems/3.3.0/gems/resolv-0.3.0 /usr/lib/ruby/gems/3.3.0/gems/resolv-0.3.1 || exit 1
-rm -f /usr/lib/ruby/3.3.0/resolv.rb || exit 1
-ruby -rresolv -e 'abort "Expected resolv 0.3.2, loaded #{Resolv::VERSION}" unless Resolv::VERSION == "0.3.2"' || exit 1
+# Ruby 3.3.14 already bundles resolv 0.3.2 (CVE-2026-80212, CVE-2026-80213) and erb 4.0.3.1 (CVE-2026-41316).
 
 # Reinstall zlib gem to fix CVE-2026-27820
 gem_install_with_retry zlib -v "3.2.3" --no-document 
 # uninstall old zlib gem
-rm /usr/lib/ruby/gems/3.3.0/specifications/default/zlib-3.1.1.gemspec
-rm -rf /usr/lib/ruby/gems/3.3.0/gems/zlib-3.1.1
-
-# Reinstall erb gem to fix CVE-2026-41316.
-# NOTE: when ruby is upgraded, check the default bundled erb version
-# (`ruby -rerb -e 'p ERB::VERSION'`). If it's 4.0.3.1 or higher, remove
-# this block and let the ruby package provide erb directly.
-gem_install_with_retry erb -v "4.0.3.1" --no-document
-# uninstall old erb default gem
-rm -f /usr/lib/ruby/gems/3.3.0/specifications/default/erb-4.0.3.gemspec
-rm -rf /usr/lib/ruby/gems/3.3.0/gems/erb-4.0.3
+rm /usr/lib/ruby/gems/3.3.0/specifications/default/zlib-3.1.2.gemspec
+rm -rf /usr/lib/ruby/gems/3.3.0/gems/zlib-3.1.2
 
 rm -f $TMPDIR/docker-cimprov*.sh
 rm -f $TMPDIR/mdsd.xml

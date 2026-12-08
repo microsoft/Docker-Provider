@@ -661,8 +661,8 @@ if [ -e "/etc/ama-logs-secret/WSID" ]; then
       if [ $? -ne 0 ]; then
             registry="https://mcr.microsoft.com/v2/"
             if [ $CLOUD_ENVIRONMENT == "azurechinacloud" ]; then
-                  registry="https://mcr.azk8s.cn/v2/"
-            elif [ $CLOUD_ENVIRONMENT == "usnat" ] || [ $CLOUD_ENVIRONMENT == "ussec" ]; then
+                  registry="https://mcr.azure.cn/v2/"
+            elif [ $CLOUD_ENVIRONMENT == "usnat" ] || [ $CLOUD_ENVIRONMENT == "ussec" ] || [ $CLOUD_ENVIRONMENT == "azurebleucloud" ] || [ $CLOUD_ENVIRONMENT == "azuredeloscloud" ]; then
                   registry=$MCR_URL
             fi
             if [ -z $registry ]; then
@@ -719,7 +719,7 @@ fi
 # These need to be copied to a different location for AzureLinux vs Ubuntu containers.
 # OS_ID here is the container distro.
 # Adding AzureLinux now even though the elif will never currently evaluate.
-if [ $CLOUD_ENVIRONMENT == "usnat" ] || [ $CLOUD_ENVIRONMENT == "ussec" ] || [ "$IS_CUSTOM_CERT" == "true" ]; then
+if [ $CLOUD_ENVIRONMENT == "usnat" ] || [ $CLOUD_ENVIRONMENT == "ussec" ] || [ $CLOUD_ENVIRONMENT == "azurebleucloud" ] || [ $CLOUD_ENVIRONMENT == "azuredeloscloud" ] || [ "$IS_CUSTOM_CERT" == "true" ]; then
   OS_ID=$(cat /etc/os-release | grep ^ID= | cut -d '=' -f2 | tr -d '"' | tr -d "'")
   if [ $OS_ID == "ubuntu" ]; then
     cp /anchors/ubuntu/* /usr/local/share/ca-certificates/
@@ -947,31 +947,30 @@ else
       fi
 
       if [ ! -z "$podWithValidContainerId" ]; then
-            containerRuntime=$(echo $podWithValidContainerId | jq -r '.status.containerStatuses[0].containerID' | cut -d ':' -f 1)
-            nodeName=$(echo $podWithValidContainerId | jq -r '.spec.nodeName')
+            containerRuntime=$(printf '%s\n' "$podWithValidContainerId" | jq -r '.status.containerStatuses[0].containerID' | cut -d ':' -f 1)
+            nodeName=$(printf '%s\n' "$podWithValidContainerId" | jq -r '.spec.nodeName')
             # convert to lower case so that everywhere else can be used in lowercase
-            containerRuntime=$(echo $containerRuntime | tr "[:upper:]" "[:lower:]")
-            nodeName=$(echo $nodeName | tr "[:upper:]" "[:lower:]")
+            containerRuntime=$(printf '%s' "$containerRuntime" | tr "[:upper:]" "[:lower:]")
+            nodeName=$(printf '%s' "$nodeName" | tr "[:upper:]" "[:lower:]")
             # use default container runtime if obtained runtime value is either empty or null
             if [ -z "$containerRuntime" -o "$containerRuntime" == null ]; then
                   echo "using default container runtime as $CONTAINER_RUNTIME since got containeRuntime as empty or null"
             else
-                  export CONTAINER_RUNTIME=$containerRuntime
+                  export CONTAINER_RUNTIME="$containerRuntime"
             fi
 
             if [ -z "$nodeName" -o "$nodeName" == null ]; then
                   echo "-e error nodeName in /pods API response is empty"
             else
-                  export NODE_NAME=$nodeName
-                  export HOSTNAME=$NODE_NAME
-                  echo "export HOSTNAME="$HOSTNAME >> ~/.bashrc
+                  export NODE_NAME="$nodeName"
+                  setGlobalEnvVar HOSTNAME "$NODE_NAME"
             fi
       else
             echo "-e error either /pods API request failed or no running pods"
       fi
 
-      echo "configured container runtime on kubelet is : "$CONTAINER_RUNTIME
-      echo "export CONTAINER_RUNTIME="$CONTAINER_RUNTIME >>~/.bashrc
+      echo "configured container runtime on kubelet is : $CONTAINER_RUNTIME"
+      setGlobalEnvVar CONTAINER_RUNTIME "$CONTAINER_RUNTIME"
 
       export KUBELET_RUNTIME_OPERATIONS_TOTAL_METRIC="kubelet_runtime_operations_total"
       echo "export KUBELET_RUNTIME_OPERATIONS_TOTAL_METRIC="$KUBELET_RUNTIME_OPERATIONS_TOTAL_METRIC >>~/.bashrc
@@ -996,7 +995,7 @@ else
 
       source ~/.bashrc
 
-      echo $NODE_NAME >/var/opt/microsoft/docker-cimprov/state/containerhostname
+      printf '%s\n' "$NODE_NAME" >/var/opt/microsoft/docker-cimprov/state/containerhostname
       #check if file was written successfully.
       cat /var/opt/microsoft/docker-cimprov/state/containerhostname
 fi
