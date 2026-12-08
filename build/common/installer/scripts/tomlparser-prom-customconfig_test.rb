@@ -82,6 +82,7 @@ class PromCustomConfigTest < Minitest::Test
 
       File.write(File.join(sandbox, "etc/config/settings/prometheus-data-collection-settings"), configmap)
       FileUtils.cp(File.join(REPO_ROOT, spec[:template]), File.join(sandbox, spec[:template_dest]))
+      File.write(File.join(sandbox, "etc/config/kube.conf"), "") if resolve_defaults && scenario == :replicaset
       if resolve_defaults
         File.open(File.join(sandbox, spec[:template_dest]), "ab") { |file| file.write("# duration unit: \u00b5s\n") }
       end
@@ -199,6 +200,10 @@ class PromCustomConfigTest < Minitest::Test
         conf = File.join(sandbox, spec[:template_dest])
         FileUtils.mkdir_p(File.dirname(conf))
         FileUtils.mkdir_p(File.join(sandbox, "opt"))
+        if scenario == :replicaset
+          FileUtils.mkdir_p(File.join(sandbox, "etc/config"))
+          File.write(File.join(sandbox, "etc/config/kube.conf"), "")
+        end
         FileUtils.cp(File.join(REPO_ROOT, spec[:template]), conf)
         File.write(File.join(sandbox, "parser.rb"), File.read(PARSER_PATH).gsub('"/etc/', "\"#{sandbox}/etc/").gsub('"/opt/', "\"#{sandbox}/opt/"))
         FileUtils.cp(File.join(SCRIPTS_DIR, "ConfigParseErrorLogger.rb"), sandbox)
@@ -209,6 +214,41 @@ class PromCustomConfigTest < Minitest::Test
         assert_match(/is not set, commenting out/, out)
         refute_match(/^[ \t]*(?:(?:urls|field(?:pass|drop|include|exclude)|kubernetes_services)[ \t]*=[ \t]*)?\$AZMON_(?:DS_PROM_(?:URLS|FIELD)|TELEGRAF_)[A-Z0-9_]*[ \t]*$/, File.read(conf))
       end
+    end
+  end
+
+  def test_resolve_defaults_uses_daemonset_config_for_replicaset_service_mode
+    Dir.mktmpdir("prom-service-mode-defaults") do |sandbox|
+      paths = {
+        "/etc/opt/microsoft/docker-cimprov/telegraf.conf" => "urls = $AZMON_DS_PROM_URLS\n",
+        "/etc/opt/microsoft/docker-cimprov/telegraf-rs.conf" => "urls = $AZMON_DS_PROM_URLS\n",
+        "/opt/telegraf-test.conf" => "urls = $AZMON_DS_PROM_URLS\n",
+        "/opt/telegraf-test-rs.conf" => "urls = $AZMON_DS_PROM_URLS\n",
+      }
+      paths.each do |path, contents|
+        file = File.join(sandbox, path.delete_prefix("/"))
+        FileUtils.mkdir_p(File.dirname(file))
+        File.write(file, contents)
+      end
+
+      resolver = File.read(PARSER_PATH)
+                       .gsub('"/etc/', "\"#{sandbox}/etc/")
+                       .gsub('"/opt/', "\"#{sandbox}/opt/")
+      parser = File.join(sandbox, "resolver.rb")
+      File.write(parser, resolver)
+      FileUtils.cp(File.join(SCRIPTS_DIR, "ConfigParseErrorLogger.rb"), sandbox)
+      env = {
+        "CONTROLLER_TYPE" => "ReplicaSet",
+        "CONTAINER_TYPE" => nil,
+        "AZMON_DS_PROM_URLS" => '["http://127.0.0.1:1/metrics"]',
+      }
+      out, err, status = Open3.capture3(env, RbConfig.ruby, parser, "--resolve-defaults", chdir: sandbox)
+
+      assert status.success?, "#{out}\n#{err}"
+      assert_equal "urls = [\"http://127.0.0.1:1/metrics\"]\n",
+                   File.read(File.join(sandbox, "etc/opt/microsoft/docker-cimprov/telegraf.conf"))
+      assert_equal "urls = $AZMON_DS_PROM_URLS\n",
+                   File.read(File.join(sandbox, "etc/opt/microsoft/docker-cimprov/telegraf-rs.conf"))
     end
   end
 

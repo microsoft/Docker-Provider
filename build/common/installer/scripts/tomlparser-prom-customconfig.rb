@@ -8,10 +8,10 @@ require_relative "ConfigParseErrorLogger"
 require "fileutils"
 
 if ARGV == ["--resolve-defaults"]
-  files = if ENV["CONTAINER_TYPE"].to_s.strip.casecmp("PrometheusSidecar") == 0
-            ["/etc/opt/microsoft/docker-cimprov/telegraf-prom-side-car.conf", "/opt/telegraf-test-prom-side-car.conf"]
-          elsif ENV["CONTROLLER_TYPE"].to_s.strip.casecmp("ReplicaSet") == 0
+  files = if File.exist?("/etc/config/kube.conf")
             ["/etc/opt/microsoft/docker-cimprov/telegraf-rs.conf", "/opt/telegraf-test-rs.conf"]
+          elsif ENV["CONTAINER_TYPE"].to_s.strip.casecmp("PrometheusSidecar") == 0
+            ["/etc/opt/microsoft/docker-cimprov/telegraf-prom-side-car.conf", "/opt/telegraf-test-prom-side-car.conf"]
           else
             ["/etc/opt/microsoft/docker-cimprov/telegraf.conf", "/opt/telegraf-test.conf"]
           end
