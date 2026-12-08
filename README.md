@@ -217,6 +217,10 @@ Docker image for windows agent can only build on Windows machine with `Docker fo
 
 Install pre-requisites based on OS platform you will be using to build the windows agent code
 
+Install Go 1.27.4 and add its `bin` directory to `PATH` before running the build.
+The prerequisites script does not install Go; the official pipeline uses `GoTool@0`
+with the Microsoft build of Go.
+
 #### Option 1 - Using Windows Machine to Build the Windows agent
 
 ```
