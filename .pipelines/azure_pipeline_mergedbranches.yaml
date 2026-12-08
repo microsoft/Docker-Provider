@@ -337,13 +337,19 @@ extends:
               docker rm "$TRIVY_CONTAINER"
               sudo install -m 0755 ./trivy /usr/local/bin/trivy
               rm ./trivy
-              export TRIVY_DB_REPOSITORY="mcr.microsoft.com/mirror/ghcr/aquasecurity/trivy-db"
-              export TRIVY_JAVA_DB_REPOSITORY="mcr.microsoft.com/mirror/ghcr/aquasecurity/trivy-java-db"
+              PRIMARY_TRIVY_DB_REPOSITORY="ghcr.io/aquasecurity/trivy-db"
+              SECONDARY_TRIVY_DB_REPOSITORY="public.ecr.aws/aquasecurity/trivy-db"
+              PRIMARY_TRIVY_JAVA_DB_REPOSITORY="ghcr.io/aquasecurity/trivy-java-db"
+              SECONDARY_TRIVY_JAVA_DB_REPOSITORY="public.ecr.aws/aquasecurity/trivy-java-db"
+              # Set initial repositories to primary
+              export TRIVY_DB_REPOSITORY=$PRIMARY_TRIVY_DB_REPOSITORY
+              export TRIVY_JAVA_DB_REPOSITORY=$PRIMARY_TRIVY_JAVA_DB_REPOSITORY
               # Function to run Trivy scan and handle output
               run_trivy_scan() {
                   trivy image --exit-code 0 --ignore-unfixed --no-progress --severity HIGH,CRITICAL,MEDIUM "${{ variables.repoImageName }}:$(linuxImagetag)" > trivy_output.log 2>&1
                   return $?
               }
+              # Attempt scan up to 5 times with repository fallback
               for i in {1..5}; do
                   echo "Running Trivy scan attempt $i"
                   # Run the Trivy scan and capture exit code
@@ -355,6 +361,12 @@ extends:
                       cat trivy_output.log
                       break
                   fi
+                  # If the first attempt fails, switch to secondary repositories
+                  if [ $i -eq 1 ]; then
+                      echo "Primary repositories failed with an error. Switching to secondary repositories."
+                      export TRIVY_DB_REPOSITORY=$SECONDARY_TRIVY_DB_REPOSITORY
+                      export TRIVY_JAVA_DB_REPOSITORY=$SECONDARY_TRIVY_JAVA_DB_REPOSITORY
+                  fi
                   # Log and wait before retrying if an error occurred
                   echo "Error: Trivy scan attempt $i failed. Retrying ($i/5)"
                   cat trivy_output.log
@@ -365,10 +377,15 @@ extends:
                   echo "Error: Trivy scan failed after 5 retries."
                   exit 1
               fi
-        - task: GoTool@0
-          inputs:
-            version: '1.27.4'
-            goDownloadUrl: 'https://aka.ms/golang/release/latest'
+        - bash: |
+            set -euo pipefail
+            url='https://download.visualstudio.microsoft.com/download/pr/b32709ee-0545-4d3f-913f-bf51b626be52/33fbba165da669d1cb19d3799e623805/go1.27.4-20261110.2.linux-amd64.tar.gz'
+            curl -fsSL --retry 3 -o "$(Agent.TempDirectory)/go.tar.gz" "$url"
+            echo "423eee29e71d3da6b8d59f7fa080ca21f28015857af58f3da5349c264a5f3f2f  $(Agent.TempDirectory)/go.tar.gz" | sha256sum -c -
+            tar -C "$(Agent.TempDirectory)" -xzf "$(Agent.TempDirectory)/go.tar.gz"
+            echo "##vso[task.prependpath]$(Agent.TempDirectory)/go/bin"
+            "$(Agent.TempDirectory)/go/bin/go" version
+          displayName: 'Install Microsoft Go 1.27.4'
         - bash: |
             cd $(System.DefaultWorkingDirectory)/build/linux/
             ls
