@@ -327,6 +327,40 @@ extends:
           workingDirectory: $(Build.ArtifactStagingDirectory)/linux/
           displayName: "ORAS Push Artifacts in $(Build.ArtifactStagingDirectory)/linux/"
           condition: succeeded()
+        - task: GoTool@0
+          displayName: 'Install Microsoft Go 1.27.4'
+          inputs:
+            version: '1.27.4'
+            goDownloadUrl: 'https://aka.ms/golang/release/latest'
+        - bash: |
+            cd $(System.DefaultWorkingDirectory)/build/linux/
+            ls
+            make
+          displayName: 'Execute Makefile for Linux Build'
+        - task: CodeQL3000Finalize@0
+          condition: eq(variables.IS_MAIN_BRANCH, true)
+        - task: AzureArtifacts.manifest-generator-task.manifest-generator-task.ManifestGeneratorTask@0
+          displayName: 'Generation Task'
+          condition: eq(variables.IS_PR, false)
+          inputs:
+            BuildDropPath: '$(Build.ArtifactStagingDirectory)/linux'
+            DockerImagesToScan: '$(GOLANG_BASE_IMAGE),$(CI_BASE_IMAGE),${{ variables.repoImageName }}:$(linuxImagetag)'
+        - bash: |
+            dockerImagesToScan='$(GOLANG_BASE_IMAGE),$(CI_BASE_IMAGE),${{ variables.repoImageName }}:$(linuxImagetag)'
+            echo "Docker images to scan: $dockerImagesToScan"
+            echo "##vso[task.setvariable variable=dockerImagesToScan]$dockerImagesToScan"
+          displayName: 'Set Docker images to scan'
+      # 1ES validationJob: the scanner DB is not a shipped build input. A failure still fails
+      # this stage, which gates Deploy_and_Test_Images_In_Dev_Clusters.
+      - job: trivy_scan
+        dependsOn:
+        - common
+        - build_linux
+        variables:
+          linuxImagetag: $[ dependencies.common.outputs['setup.linuxImagetag'] ]
+        templateContext:
+          type: validationJob
+        steps:
         - task: AzureCLI@2
           displayName: "Vulnerability Scan with Trivy"
           inputs:
@@ -334,6 +368,8 @@ extends:
             scriptType: bash
             scriptLocation: inlineScript
             inlineScript: |
+              az account set -s ${{ variables.subscription }} || exit 1
+              az acr login -n ${{ variables.containerRegistry }} || exit 1
               TRIVY_CONTAINER=$(docker create --platform linux/amd64 "$(TRIVY_IMAGE)")
               docker cp "$TRIVY_CONTAINER:/usr/bin/trivy" ./trivy
               docker rm "$TRIVY_CONTAINER"
@@ -379,29 +415,6 @@ extends:
                   echo "Error: Trivy scan failed after 5 retries."
                   exit 1
               fi
-        - task: GoTool@0
-          displayName: 'Install Microsoft Go 1.27.4'
-          inputs:
-            version: '1.27.4'
-            goDownloadUrl: 'https://aka.ms/golang/release/latest'
-        - bash: |
-            cd $(System.DefaultWorkingDirectory)/build/linux/
-            ls
-            make
-          displayName: 'Execute Makefile for Linux Build'
-        - task: CodeQL3000Finalize@0
-          condition: eq(variables.IS_MAIN_BRANCH, true)
-        - task: AzureArtifacts.manifest-generator-task.manifest-generator-task.ManifestGeneratorTask@0
-          displayName: 'Generation Task'
-          condition: eq(variables.IS_PR, false)
-          inputs:
-            BuildDropPath: '$(Build.ArtifactStagingDirectory)/linux'
-            DockerImagesToScan: '$(GOLANG_BASE_IMAGE),$(CI_BASE_IMAGE),${{ variables.repoImageName }}:$(linuxImagetag)'
-        - bash: |
-            dockerImagesToScan='$(GOLANG_BASE_IMAGE),$(CI_BASE_IMAGE),${{ variables.repoImageName }}:$(linuxImagetag)'
-            echo "Docker images to scan: $dockerImagesToScan"
-            echo "##vso[task.setvariable variable=dockerImagesToScan]$dockerImagesToScan"
-          displayName: 'Set Docker images to scan'
       - job: build_windows_2019
         pool:
           name: Azure-Pipelines-CI-Test-EO
