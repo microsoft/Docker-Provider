@@ -70,6 +70,10 @@ spec:
           configMap:
             name: container-azm-ms-agentconfig
             optional: true
+        - name: ama-logs-adx-secret
+          secret:
+            secretName: ama-logs-adx-secret
+            optional: true
       {{- if (eq (include "should_mount_hostca" . ) "true" ) }}
         - name: anchors-ubuntu
           hostPath:
@@ -166,6 +170,9 @@ spec:
             - mountPath: /etc/config/settings
               name: settings-vol-config
               readOnly: true
+            - mountPath: /etc/config/settings/adx
+              name: ama-logs-adx-secret
+              readOnly: true
           {{- if (eq (include "should_mount_hostca" . ) "true" ) }}
             # USSec and USNat have cloud-specific Root and Intermediate CAs that must be mounted into all running containers from the host
             # Container Insights has logic to update the trust store in the image based on certs present in /anchors/ mounts below
@@ -201,8 +208,15 @@ spec:
             periodSeconds: 60
             timeoutSeconds: 15
           readinessProbe:
-            tcpSocket:
-              port: 24225
+            # Checks that the forward port is listening without opening a connection: a bare TCP connect is not a
+            # valid forward handshake and Fluent Bit logs a handshake error for it when shared-key auth is enabled.
+            exec:
+              command:
+                - /bin/bash
+                - -c
+                - |
+                  P=24225
+                  grep -qiE ":$(printf '%04X' $P) [0-9a-f:]+ 0A " /proc/net/tcp /proc/net/tcp6
             initialDelaySeconds: 10
             periodSeconds: 30
       affinity:

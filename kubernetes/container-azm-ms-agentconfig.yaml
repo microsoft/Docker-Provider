@@ -15,6 +15,7 @@ data:
        [log_collection_settings.multi_tenancy]
         enabled = false # High log scale MUST be enabled to use this feature. Refer to https://aka.ms/cihsmode for more details on high log scale mode
         disable_fallback_ingestion = false # If enabled, logs of the k8s namespaces for which ContainerLogV2Extension DCR is not configured will not be ingested to the default DCR.
+        service_shared_key_auth = false # Opt-in. If true, the multi-tenancy forward channel requires a shared key (16-256 printable ASCII chars, no whitespace) from key FORWARDSHAREDKEY of the optional kube-system secret ama-logs-adx-secret. Create the secret first, then restart the ama-logs daemonset and the multi-tenancy service deployment. If the key is missing or invalid the ama-logs container refuses to start (fail closed).
 
        [log_collection_settings.stdout]
           # In the absense of this configmap, default value for enabled is true

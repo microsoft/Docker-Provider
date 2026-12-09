@@ -33,6 +33,7 @@ require_relative "ConfigParseErrorLogger"
 @isAzMonMultiTenancyLogCollectionEnabled = false
 @isAzMonMultiTenancyFallbackIngestionDisabled = false
 @isAzMonMultiTenancyLogCollectionAdvancedMode = false
+@isAzMonMultiTenancyServiceAuthEnabled = false # opt-in (default off): require a customer-provisioned shared key on the multi-tenancy forward channel
 @azMonMultiTenantNamespaces = []
 @azMonMultiTenancyMaxStorageChunksUp = 500
 @namespace_to_settings = {}
@@ -145,6 +146,27 @@ def getTenantFilePath(tenant_namespace)
   return tenant_file_path
 end
 
+# Customer-provisioned Secret (optional mount) holding the shared key. The key is never
+# logged, never written to config_env_var/bashrc and never rendered into generated conf files.
+def getForwardAuthKeyFilePath()
+  return ENV["AZMON_MULTI_TENANCY_SERVICE_AUTH_KEY_FILE"] || "/etc/config/settings/adx/FORWARDSHAREDKEY"
+end
+
+# Returns true only when a usable key (printable ASCII, no whitespace, 16-256 chars) is mounted.
+# Linux only: the forward-auth channel is not supported on Windows, so enabled => fail closed there.
+def isForwardAuthKeyAvailable?()
+  return false if is_windows?()
+  begin
+    keyFile = getForwardAuthKeyFilePath()
+    return false unless File.file?(keyFile)
+    # Must stay identical to main.sh: head -c 512 | tr -d '\r\n' (only CR/LF removed, no other whitespace)
+    key = File.read(keyFile, 512).to_s.delete("\r\n")
+    return !(key =~ /\A[\x21-\x7e]{16,256}\z/).nil?
+  rescue => exception
+    return false
+  end
+end
+
 def generateAzMonMultiTenantNamespaceConfig
    templatefilePath = getTenantTemplateFilePath()
    begin
@@ -164,8 +186,17 @@ def generateAzMonMultiTenantNamespaceConfig
       out_forward_storage_total_limit_size = getNamespaceSettingsConfigEntryValue(tenant_namespace_settings, 'out_forward_storage_total_limit_size')
       out_forward_require_ack_response = getNamespaceSettingsConfigEntryValue(tenant_namespace_settings, 'out_forward_require_ack_response')
       disable_throttle = getNamespaceSettingsConfigEntryValue(tenant_namespace_settings, 'disable_throttle')
+      forwardAuthEnabled = @isAzMonMultiTenancyServiceAuthEnabled == true
+      if forwardAuthEnabled && !isForwardAuthKeyAvailable?()
+        # fail closed: never emit an unauthenticated forward output while the auth switch is on
+        ConfigParseErrorLogger.logError("config::error: multi_tenancy service_shared_key_auth is enabled but a valid shared key is not available at #{getForwardAuthKeyFilePath()}; tenant forward output for namespace #{tenant_namespace} is NOT generated")
+        next
+      end
       if File.file?(templatefilePath)
           templatefile = File.read(templatefilePath)
+          if forwardAuthEnabled
+            templatefile = templatefile.gsub("#${ForwardAuthEnabled}", "")
+          end
           if !disable_throttle.nil? && disable_throttle.to_s.casecmp("false") == 0 # enable throttle
             templatefile = templatefile.gsub("#${ThrottleEnabled}", "")
           else
@@ -500,6 +531,8 @@ def populateSettingValuesFromConfigMap(parsedConfig)
               if !parsedConfig[:log_collection_settings][:multi_tenancy][:disable_fallback_ingestion].nil?
                 @isAzMonMultiTenancyFallbackIngestionDisabled = parsedConfig[:log_collection_settings][:multi_tenancy][:disable_fallback_ingestion]
               end
+              # opt-in forward-channel shared-key auth; only the boolean true enables it
+              @isAzMonMultiTenancyServiceAuthEnabled = (parsedConfig[:log_collection_settings][:multi_tenancy][:service_shared_key_auth] == true)
 
               # multi-tenancy advanced mode
               if !parsedConfig[:log_collection_settings][:multi_tenancy][:advanced_mode_enabled].nil?
@@ -674,6 +707,9 @@ if !file.nil?
     file.write(get_command_linux("AZMON_MULTI_TENANCY_STORAGE_MAX_CHUNKS_UP", @azMonMultiTenancyMaxStorageChunksUp))
     file.write(get_command_linux("AZMON_MULTI_TENANCY_SVC_BUFFER_CHUNK_SIZE", @azMonMultiTenancyServiceBufferChunkSize))
     file.write(get_command_linux("AZMON_MULTI_TENANCY_SVC_BUFFER_MAX_SIZE", @azMonMultiTenancyServiceBufferMaxSize))
+    if @isAzMonMultiTenancyServiceAuthEnabled
+      file.write(get_command_linux("AZMON_MULTI_TENANCY_SERVICE_AUTH", true))
+    end
   end
 
   # Close file after writing all environment variables
