@@ -14,6 +14,7 @@ class CAdvisorMetricsAPIClient
   require_relative "KubernetesApiClient"
   require_relative "ApplicationInsightsUtility"
   require_relative "constants"
+  require_relative "kubelet_tls_verifier"
 
   @configMapMountPath = "/etc/config/settings/log-data-collection-settings"
   @promConfigMountPath = "/etc/config/settings/prometheus-data-collection-settings"
@@ -971,7 +972,6 @@ class CAdvisorMetricsAPIClient
     def getResponse(winNode, relativeUri)
       response = nil
       @Log.info "Getting CAdvisor Uri Response"
-      bearerToken = File.read("/var/run/secrets/kubernetes.io/serviceaccount/token")
       begin
         cAdvisorUri = getCAdvisorUri(winNode, relativeUri)
         @Log.info "cAdvisorUri: #{cAdvisorUri}"
@@ -979,10 +979,13 @@ class CAdvisorMetricsAPIClient
         if !cAdvisorUri.nil?
           uri = URI.parse(cAdvisorUri)
           if isCAdvisorOnSecurePort()
+            nodeName = winNode.nil? ? ENV["HOSTNAME"] : winNode["Hostname"]
+            verifier = KubeletTlsVerifier.new([uri.hostname, nodeName])
             Net::HTTP.start(uri.host, uri.port,
-                            :use_ssl => true, :open_timeout => 20, :read_timeout => 40,
-                            :ca_file => "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt",
-                            :verify_mode => OpenSSL::SSL::VERIFY_NONE) do |http|
+                            { :open_timeout => 20, :read_timeout => 40 }.merge(verifier.ssl_options)) do |http|
+              # Credentials are only sent once the kubelet's certificate has been accepted.
+              raise "kubelet serving certificate was not verified" unless verifier.verified?
+              bearerToken = File.read("/var/run/secrets/kubernetes.io/serviceaccount/token")
               cAdvisorApiRequest = Net::HTTP::Get.new(uri.request_uri)
               cAdvisorApiRequest["Authorization"] = "Bearer #{bearerToken}"
               cAdvisorApiRequest["User-Agent"] = KubernetesApiClient.getUserAgent()

@@ -72,6 +72,7 @@ MAINTAINER:              'Microsoft Corporation'
 /opt/tomlparser-npm-config.rb;                                  build/linux/installer/scripts/tomlparser-npm-config.rb;     755; root; root
 /opt/tomlparser-osm-config.rb;                                  build/linux/installer/scripts/tomlparser-osm-config.rb;     755; root; root
 /opt/dcr-config-parser.rb;                                      build/linux/installer/scripts/dcr-config-parser.rb;     755; root; root
+/opt/kubelet-request.rb;                                        build/common/installer/scripts/kubelet-request.rb;     755; root; root
 /opt/test.json;			                                        build/linux/installer/conf/test.json;                    644; root; root
 
 /etc/fluent/plugin/lib/application_insights/version.rb;								   source/plugins/ruby/lib/application_insights/version.rb; 644; root; root
@@ -126,6 +127,7 @@ MAINTAINER:              'Microsoft Corporation'
 /etc/fluent/plugin/ContainerInventoryState.rb;								            		source/plugins/ruby/ContainerInventoryState.rb;		644; root; root
 /etc/fluent/plugin/CustomMetricsUtils.rb;											               source/plugins/ruby/CustomMetricsUtils.rb;				644; root; root
 /etc/fluent/plugin/kubelet_utils.rb;			                                          source/plugins/ruby/kubelet_utils.rb;			    	644; root; root
+/etc/fluent/plugin/kubelet_tls_verifier.rb;                                            source/plugins/ruby/kubelet_tls_verifier.rb;          644; root; root
 /etc/fluent/plugin/proxy_utils.rb;			                                             source/plugins/ruby/proxy_utils.rb;			    	644; root; root
 /etc/fluent/plugin/kubernetes_container_inventory.rb;							               source/plugins/ruby/kubernetes_container_inventory.rb;		644; root; root
 /etc/fluent/plugin/podinventory_to_mdm.rb;			                                    source/plugins/ruby/podinventory_to_mdm.rb;			    	644; root; root
