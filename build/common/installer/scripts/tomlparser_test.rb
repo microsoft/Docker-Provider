@@ -357,7 +357,7 @@ class TomlParserTest < Minitest::Test
     result = run_parser(config, "windows")
 
     refute_includes result[:windows], "UNEXPECTED_SETTING"
-    refute_match(/^AZMON_STDOUT_EXCLUDED_NAMESPACES=/, result[:windows])
+    assert_match(/^AZMON_STDOUT_EXCLUDED_NAMESPACES=$/, result[:windows])
     assert_includes result[:windows], "AZMON_STDERR_EXCLUDED_NAMESPACES=tenant-a\n"
     result[:windows].each_line { |line| assert_match(/\A[A-Z][A-Z0-9_]*=[^\r\n]*\n\z/, line) }
   end
