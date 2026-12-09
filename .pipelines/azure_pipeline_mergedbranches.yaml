@@ -353,14 +353,16 @@ extends:
       # 1ES validationJob: the scanner DB is not a shipped build input. A failure still fails
       # this stage, which gates Deploy_and_Test_Images_In_Dev_Clusters.
       - job: trivy_scan
-        dependsOn:
-        - common
-        - build_linux
-        variables:
-          linuxImagetag: $[ dependencies.common.outputs['setup.linuxImagetag'] ]
+        dependsOn: build_linux
         templateContext:
           type: validationJob
         steps:
+        - task: DownloadPipelineArtifact@2
+          displayName: "Download linux-drop"
+          inputs:
+            buildType: current
+            artifactName: linux-drop
+            targetPath: $(Pipeline.Workspace)/linux-drop
         - task: AzureCLI@2
           displayName: "Vulnerability Scan with Trivy"
           inputs:
@@ -370,6 +372,10 @@ extends:
             inlineScript: |
               az account set -s ${{ variables.subscription }} || exit 1
               az acr login -n ${{ variables.containerRegistry }} || exit 1
+              # scan the exact digest build_linux pushed, not the mutable tag
+              IMAGE_DIGEST=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["containerimage.digest"])' "$(Pipeline.Workspace)/linux-drop/linux/metadata.json") || exit 1
+              SCAN_REF="${{ variables.repoImageName }}@$IMAGE_DIGEST"
+              echo "Scanning $SCAN_REF"
               TRIVY_CONTAINER=$(docker create --platform linux/amd64 "$(TRIVY_IMAGE)")
               docker cp "$TRIVY_CONTAINER:/usr/bin/trivy" ./trivy
               docker rm "$TRIVY_CONTAINER"
@@ -384,7 +390,7 @@ extends:
               export TRIVY_JAVA_DB_REPOSITORY=$PRIMARY_TRIVY_JAVA_DB_REPOSITORY
               # Function to run Trivy scan and handle output
               run_trivy_scan() {
-                  trivy image --exit-code 0 --ignore-unfixed --no-progress --severity HIGH,CRITICAL,MEDIUM "${{ variables.repoImageName }}:$(linuxImagetag)" > trivy_output.log 2>&1
+                  trivy image --exit-code 0 --ignore-unfixed --no-progress --severity HIGH,CRITICAL,MEDIUM "$SCAN_REF" > trivy_output.log 2>&1
                   return $?
               }
               # Attempt scan up to 5 times with repository fallback
