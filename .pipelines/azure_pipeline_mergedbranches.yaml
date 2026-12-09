@@ -56,16 +56,6 @@ extends:
         name: Azure-Pipelines-CI-Test-EO
         image: ci-1es-managed-windows-2022
         os: windows
-    settings:
-      # Same policies the template applied before (Permissive plus required CFSClean/CFSClean3).
-      # 1ES has no per-host allowlist, so the hosts are recorded here instead. Replace Permissive
-      # with DefaultDeny only after a run with no DefaultDeny violations. Remaining violations:
-      #   community.chocolatey.org, packages.chocolatey.org - winflexbison3 for the Windows cmetrics build
-      #   repo.msys2.org - ridk install 2 3 (native gems: oj, yajl-ruby, msgpack, cool.io); untested under DefaultDeny
-      #   ghcr.io (public.ecr.aws fallback) - Trivy DB/Java DB; blocked by CFSClean2, so CFSClean2 is not added
-      #   repo.testkube.io, us-east1-docker.pkg.dev, www.google-analytics.com, api.segment.io - dev-cluster test jobs
-      # Public, not flagged as DefaultDeny violations in the last build: github.com (TDM-GCC, cmetrics source), rubygems.org.
-      networkIsolationPolicy: Permissive,CFSClean,CFSClean3
     featureFlags:
       golang:
         internalModuleProxy:
