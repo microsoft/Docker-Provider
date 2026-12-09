@@ -22,8 +22,8 @@ spec:
    labels:
     dsName: "ama-logs-ds"
    annotations:
-    agentVersion: {{ .Values.amalogs.image.winAgentVersion }}
-    dockerProviderVersion: {{ .Values.amalogs.image.dockerProviderVersion }}
+    agentVersion: {{ .Values.amalogs.image.winAgentVersion | quote }}
+    dockerProviderVersion: {{ .Values.amalogs.image.dockerProviderVersion | quote }}
     schema-versions: "v1"
     checksum/secret: {{ include (print $.Template.BasePath "/ama-logs-secret.yaml") . | sha256sum }}
     checksum/config: {{ toYaml .Values.amalogs.resources | sha256sum }}
@@ -45,7 +45,7 @@ spec:
    {{- end }}
    containers:
      - name: ama-logs-windows
-       image: {{ printf "%s:%s" .Values.amalogs.image.repo .Values.amalogs.image.tagWindows }}
+       image: {{ include "amalogs.imageRef" (list .Values.amalogs.image.repo .Values.amalogs.image.tagWindows) }}
        imagePullPolicy: IfNotPresent
        resources:
 {{ toYaml .Values.amalogs.resources.daemonsetwindows | indent 9 }}
@@ -110,7 +110,7 @@ spec:
          value: "true"
        {{- end }}
        - name: CLUSTER_CLOUD_ENVIRONMENT
-         value: "{{ .Values.Azure.Cluster.Cloud | lower }}"
+         value: {{ .Values.Azure.Cluster.Cloud | lower | quote }}
        volumeMounts:
         #  Uncomment when telegraf upgraded to 1.28.5 or higher
         # {{- if .Values.amalogs.enableServiceAccountTimeBoundToken }}

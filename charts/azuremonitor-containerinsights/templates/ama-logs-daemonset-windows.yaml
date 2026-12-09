@@ -69,8 +69,8 @@ spec:
 {{- end }}
       annotations:
 {{- if $isArcExtension }}
-        agentVersion: {{ .Values.amalogs.image.winAgentVersion }}
-        dockerProviderVersion: {{ .Values.amalogs.image.dockerProviderVersion }}
+        agentVersion: {{ .Values.amalogs.image.winAgentVersion | quote }}
+        dockerProviderVersion: {{ .Values.amalogs.image.dockerProviderVersion | quote }}
         schema-versions: "v1"
         checksum/secret: {{ include (print $.Template.BasePath "/ama-logs-secret.yaml") . | sha256sum }}
         checksum/config: {{ toYaml .Values.amalogs.resources | sha256sum }}
@@ -105,7 +105,7 @@ spec:
       containers:
         - name: ama-logs-windows
 {{- if $isArcExtension }}
-          image: {{ printf "%s:%s" .Values.amalogs.image.repo .Values.amalogs.image.tagWindows }}
+          image: {{ include "amalogs.imageRef" (list .Values.amalogs.image.repo .Values.amalogs.image.tagWindows) }}
           imagePullPolicy: IfNotPresent
           resources:
 {{ toYaml .Values.amalogs.resources.daemonsetwindows | indent 12 }}
@@ -202,7 +202,7 @@ spec:
             value: "true"
           {{- end }}
           - name: CLUSTER_CLOUD_ENVIRONMENT
-            value: "{{ .Values.Azure.Cluster.Cloud | lower }}"
+            value: {{ .Values.Azure.Cluster.Cloud | lower | quote }}
 {{- else }}
         {{- if .Values.OmsAgent.isSidecarScrapingEnabled }}
           - name: SIDECAR_SCRAPING_ENABLED
