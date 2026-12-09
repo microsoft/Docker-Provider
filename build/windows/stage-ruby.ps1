@@ -16,7 +16,6 @@ $gems = [ordered]@{
     'win32-service' = '2.3.2'
     'win32-ipc'     = '0.7.0'
     'win32-event'   = '0.6.3'
-    'windows-pr'    = '1.2.6'
     'tomlrb'        = '2.0.1'
     'gyoku'         = '1.3.1'
     'ipaddress'     = '0.8.3'
@@ -77,6 +76,5 @@ Remove-Item -Path (Join-Path $gemDir 'cache\*.gem') -Force -ErrorAction Silently
 Invoke-Checked $ruby @('-S', 'gem', 'sources', '--clear-all')
 
 # The image has no MSYS2, so load the gems without its DLL directory to catch a missing runtime DLL here.
-# windows-pr is not loaded: its win32-api dependency has no Ruby 3.3 binary, and nothing in the agent requires it.
 Invoke-Checked $ruby @('-e', 'RubyInstaller::Runtime.msys2_installation.disable_dll_search_paths; %w[fluent/version fluent/supervisor fluent/plugin/in_tail fluent/plugin/out_forward certstore oj win32/service win32/event win32/ipc tomlrb gyoku ipaddress jwt cool.io yajl msgpack].each { |f| require f }; puts Fluent::VERSION, RUBY_VERSION')
 Write-Host "Staged Ruby runtime at $Destination" -ForegroundColor Green
