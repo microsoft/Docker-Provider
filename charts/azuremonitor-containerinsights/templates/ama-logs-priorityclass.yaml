@@ -20,7 +20,7 @@ metadata:
     release: {{ .Release.Name }}
     heritage: {{ .Release.Service }}
     component: ama-logs-agent
-value: {{ .Values.amalogs.priority }}
+value: {{ include "amalogs.int" .Values.amalogs.priority }}
 globalDefault: false
 description: "This is the daemonset priority class for ama-logs"
 {{- end }}
