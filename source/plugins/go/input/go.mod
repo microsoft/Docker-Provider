@@ -1,6 +1,6 @@
 module Docker-Provider/source/plugins/go/input
 
-go 1.27.4
+go 1.27.5
 
 // keep in sync with ../src/go.mod.
 godebug tlsmlkem=0
@@ -20,7 +20,7 @@ require (
 require (
 	Docker-Provider/source/plugins/go/src v0.0.0
 	github.com/calyptia/plugin v1.4.4
-	github.com/golang-jwt/jwt/v5 v5.3.1
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/microsoft/ApplicationInsights-Go v0.4.4
 	github.com/sirupsen/logrus v1.10.2
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1
