@@ -193,39 +193,39 @@ variables:
         }
       }
 
-  - name: USNatConfigurationOverrides
-    value: |
-      {
-        "ConfigurationSpecification": {
-          "settings": {
-            "extensionTypeName": "microsoft.azuremonitor.containers",
-            "packageConfig": "microsoft.azuremonitor.containers-pkg092025",
-            "helmChartUrl": "mcr.microsoft.eaglex.ic.gov/azuremonitor/helmchart/containerinsights/ciprod/azuremonitor-containers",
-            "userAssignedIdentity": "/subscriptions/f8272cc8-8c5a-438c-ad5c-21264c697c53/resourcegroups/ContainerInsights-AI/providers/Microsoft.ManagedIdentity/userAssignedIdentities/ContainerInsights-MI",
-            "version": "$(extensionVersionValue)",
-            "releaseTrain": "${{ parameters.releaseTrain }}",
-            "rollbackVersion": "${{ replace(format('{0}-arc', parameters.rollbackVersion), 'none-arc', '') }}",
-            "kustoGatingWaitDuration": "PT1H"
-          }
-        }
-      }
+  # - name: USNatConfigurationOverrides
+  #   value: |
+  #     {
+  #       "ConfigurationSpecification": {
+  #         "settings": {
+  #           "extensionTypeName": "microsoft.azuremonitor.containers",
+  #           "packageConfig": "microsoft.azuremonitor.containers-pkg092025",
+  #           "helmChartUrl": "mcr.microsoft.eaglex.ic.gov/azuremonitor/helmchart/containerinsights/ciprod/azuremonitor-containers",
+  #           "userAssignedIdentity": "/subscriptions/f8272cc8-8c5a-438c-ad5c-21264c697c53/resourcegroups/ContainerInsights-AI/providers/Microsoft.ManagedIdentity/userAssignedIdentities/ContainerInsights-MI",
+  #           "version": "$(extensionVersionValue)",
+  #           "releaseTrain": "${{ parameters.releaseTrain }}",
+  #           "rollbackVersion": "${{ replace(format('{0}-arc', parameters.rollbackVersion), 'none-arc', '') }}",
+  #           "kustoGatingWaitDuration": "PT1H"
+  #         }
+  #       }
+  #     }
 
-  - name: USSecConfigurationOverrides
-    value: |
-      {
-        "ConfigurationSpecification": {
-          "settings": {
-            "extensionTypeName": "microsoft.azuremonitor.containers",
-            "packageConfig": "microsoft.azuremonitor.containers-pkg092025",
-            "helmChartUrl": "mcr.microsoft.scloud/azuremonitor/helmchart/containerinsights/ciprod/azuremonitor-containers",
-            "userAssignedIdentity": "/subscriptions/3be87dbe-53e1-410a-b8b7-a0d8fa86a9e9/resourcegroups/ContainerInsights-AI/providers/Microsoft.ManagedIdentity/userAssignedIdentities/ContainerInsights-MI",
-            "version": "$(extensionVersionValue)",
-            "releaseTrain": "${{ parameters.releaseTrain }}",
-            "rollbackVersion": "${{ replace(format('{0}-arc', parameters.rollbackVersion), 'none-arc', '') }}",
-            "kustoGatingWaitDuration": "PT1H"
-          }
-        }
-      }
+  # - name: USSecConfigurationOverrides
+  #   value: |
+  #     {
+  #       "ConfigurationSpecification": {
+  #         "settings": {
+  #           "extensionTypeName": "microsoft.azuremonitor.containers",
+  #           "packageConfig": "microsoft.azuremonitor.containers-pkg092025",
+  #           "helmChartUrl": "mcr.microsoft.scloud/azuremonitor/helmchart/containerinsights/ciprod/azuremonitor-containers",
+  #           "userAssignedIdentity": "/subscriptions/3be87dbe-53e1-410a-b8b7-a0d8fa86a9e9/resourcegroups/ContainerInsights-AI/providers/Microsoft.ManagedIdentity/userAssignedIdentities/ContainerInsights-MI",
+  #           "version": "$(extensionVersionValue)",
+  #           "releaseTrain": "${{ parameters.releaseTrain }}",
+  #           "rollbackVersion": "${{ replace(format('{0}-arc', parameters.rollbackVersion), 'none-arc', '') }}",
+  #           "kustoGatingWaitDuration": "PT1H"
+  #         }
+  #       }
+  #     }
 
   - name: LinuxContainerImage
     value: 'mcr.microsoft.com/oss/go/microsoft/golang:1.24.2-fips-azurelinux3.0'
@@ -326,56 +326,58 @@ extends:
                   ConfigurationOverrides: $(MooncakeConfigurationOverrides)
                   Select: regions(*)
 
-      - stage: USSec_Managed_SDP
-        displayName: "USSec: Managed SDP"
-        dependsOn: PROD_Managed_SDP
-        variables:
-          ob_release_environment: USSec
-          ob_release_stagetype: deployment
-          CvrpManifestRelativePath: '\build.manifest'
-        jobs:
-          - job: USSec_Managed_SDP
-            displayName: "USSec: Managed SDP"
-            pool:
-              type: release
-            steps:
-              - task: vsrm-ev2.ev2-rollout.ev2-rollout-task.Ev2RARollout@2
-                displayName: "Ev2 Managed SDP Rollout (USSec)"
-                inputs:
-                  EndpointProviderType: ApprovalService
-                  ApprovalServiceEnvironment: USSec
-                  TaskAction: CentralArtifactsRollout
-                  CentralArtifactsServiceIdentifier: 2bbbdccc-fa4c-4f81-b9fd-12cd0234701c
-                  CentralArtifactsTenantIdentifier: 20ac2fc4-effc-4f76-ba7d-63c5ae134f5f
-                  CentralArtifactsPolicyName: CentralArtifactsPolicy
-                  ServiceIdentifier: $(serviceIdentifier)
-                  ServiceGroup: $(serviceGroup)
-                  ConfigurationOverrides: $(USSecConfigurationOverrides)
-                  Select: regions(*)
+      # we do not rollout to ussec and usnat as it is not supported.
+      # If there are customers requesting this feature, we can reach out to the Arc extension team for a feature request.
+      # - stage: USSec_Managed_SDP
+      #   displayName: "USSec: Managed SDP"
+      #   dependsOn: PROD_Managed_SDP
+      #   variables:
+      #     ob_release_environment: USSec
+      #     ob_release_stagetype: deployment
+      #     CvrpManifestRelativePath: '\build.manifest'
+      #   jobs:
+      #     - job: USSec_Managed_SDP
+      #       displayName: "USSec: Managed SDP"
+      #       pool:
+      #         type: release
+      #       steps:
+      #         - task: vsrm-ev2.ev2-rollout.ev2-rollout-task.Ev2RARollout@2
+      #           displayName: "Ev2 Managed SDP Rollout (USSec)"
+      #           inputs:
+      #             EndpointProviderType: ApprovalService
+      #             ApprovalServiceEnvironment: USSec
+      #             TaskAction: CentralArtifactsRollout
+      #             CentralArtifactsServiceIdentifier: 2bbbdccc-fa4c-4f81-b9fd-12cd0234701c
+      #             CentralArtifactsTenantIdentifier: 20ac2fc4-effc-4f76-ba7d-63c5ae134f5f
+      #             CentralArtifactsPolicyName: CentralArtifactsPolicy
+      #             ServiceIdentifier: $(serviceIdentifier)
+      #             ServiceGroup: $(serviceGroup)
+      #             ConfigurationOverrides: $(USSecConfigurationOverrides)
+      #             Select: regions(*)
 
-      - stage: USNat_Managed_SDP
-        displayName: "USNat: Managed SDP"
-        dependsOn: PROD_Managed_SDP
-        variables:
-          ob_release_environment: USNat
-          ob_release_stagetype: deployment
-          CvrpManifestRelativePath: '\build.manifest'
-        jobs:
-          - job: USNat_Managed_SDP
-            displayName: "USNat: Managed SDP"
-            pool:
-              type: release
-            steps:
-              - task: vsrm-ev2.ev2-rollout.ev2-rollout-task.Ev2RARollout@2
-                displayName: "Ev2 Managed SDP Rollout (USNat)"
-                inputs:
-                  EndpointProviderType: ApprovalService
-                  ApprovalServiceEnvironment: USNat
-                  TaskAction: CentralArtifactsRollout
-                  CentralArtifactsServiceIdentifier: 2bbbdccc-fa4c-4f81-b9fd-12cd0234701c
-                  CentralArtifactsTenantIdentifier: 70a90262-f46c-48aa-ac4c-37e37f8be1a2
-                  CentralArtifactsPolicyName: CentralArtifactsPolicy
-                  ServiceIdentifier: $(serviceIdentifier)
-                  ServiceGroup: $(serviceGroup)
-                  ConfigurationOverrides: $(USNatConfigurationOverrides)
-                  Select: regions(*)
+      # - stage: USNat_Managed_SDP
+      #   displayName: "USNat: Managed SDP"
+      #   dependsOn: PROD_Managed_SDP
+      #   variables:
+      #     ob_release_environment: USNat
+      #     ob_release_stagetype: deployment
+      #     CvrpManifestRelativePath: '\build.manifest'
+      #   jobs:
+      #     - job: USNat_Managed_SDP
+      #       displayName: "USNat: Managed SDP"
+      #       pool:
+      #         type: release
+      #       steps:
+      #         - task: vsrm-ev2.ev2-rollout.ev2-rollout-task.Ev2RARollout@2
+      #           displayName: "Ev2 Managed SDP Rollout (USNat)"
+      #           inputs:
+      #             EndpointProviderType: ApprovalService
+      #             ApprovalServiceEnvironment: USNat
+      #             TaskAction: CentralArtifactsRollout
+      #             CentralArtifactsServiceIdentifier: 2bbbdccc-fa4c-4f81-b9fd-12cd0234701c
+      #             CentralArtifactsTenantIdentifier: 70a90262-f46c-48aa-ac4c-37e37f8be1a2
+      #             CentralArtifactsPolicyName: CentralArtifactsPolicy
+      #             ServiceIdentifier: $(serviceIdentifier)
+      #             ServiceGroup: $(serviceGroup)
+      #             ConfigurationOverrides: $(USNatConfigurationOverrides)
+      #             Select: regions(*)
