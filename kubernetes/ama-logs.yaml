@@ -480,6 +480,7 @@ spec:
               containerPort: 28330
               hostPort: 28330
               protocol: TCP
+              hostIP: 127.0.0.1
             - name: otlp-logs
               containerPort: 4319
               hostPort: 28331
