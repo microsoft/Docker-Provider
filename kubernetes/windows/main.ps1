@@ -1,26 +1,3 @@
-Add-Type @"
-    using System;
-    using System.Net;
-    using System.Net.Security;
-    using System.Security.Cryptography.X509Certificates;
-    public class ServerCertificateValidationCallback
-    {
-        public static void Ignore()
-        {
-            ServicePointManager.ServerCertificateValidationCallback +=
-                delegate
-                (
-                    Object obj,
-                    X509Certificate certificate,
-                    X509Chain chain,
-                    SslPolicyErrors errors
-                )
-                {
-                    return true;
-                };
-        }
-    }
-"@
 function Confirm-WindowsServiceExists($name) {
     if (Get-Service $name -ErrorAction SilentlyContinue) {
         return $true
@@ -719,7 +696,7 @@ function Get-ContainerRuntime {
     $containerRuntime = "containerd"
     #Defaults to use secure port: 10250
     $cAdvisorIsSecure = "true"
-    $response = ""
+    $podsContent = ""
     $NODE_IP = ""
     try {
         if (![string]::IsNullOrEmpty([System.Environment]::GetEnvironmentVariable("NODE_IP", "PROCESS"))) {
@@ -737,20 +714,22 @@ function Get-ContainerRuntime {
             Write-Host "Value of NODE_IP environment variable : $($NODE_IP)"
             try {
                 Write-Host "Making API call to https://$($NODE_IP):10250/pods"
-                # ignore certificate validation since kubelet uses self-signed cert
-                [ServerCertificateValidationCallback]::Ignore()
-                $response = Invoke-WebRequest -Uri https://$($NODE_IP):10250/pods  -Headers @{'Authorization' = "Bearer $(Get-Content /var/run/secrets/kubernetes.io/serviceaccount/token)" } -UseBasicParsing
-                Write-Host "Response status code of API call to https://$($NODE_IP):10250/pods : $($response.StatusCode)"
+                # kubelet-request.rb verifies the kubelet's serving certificate before sending the service account token
+                $env:NODE_IP = $NODE_IP
+                $podsContent = (ruby /opt/amalogswindows/scripts/ruby/kubelet-request.rb get /pods) -join "`n"
+                if ($LASTEXITCODE -eq 0) {
+                    Write-Host "API call to https://$($NODE_IP):10250/pods succeeded"
+                    $isPodsAPISuccess = $true
+                }
+                else {
+                    Write-Host "API call to https://$($NODE_IP):10250/pods failed with exit code $($LASTEXITCODE)"
+                }
             }
             catch {
                 Write-Host "API call to https://$($NODE_IP):10250/pods failed"
             }
 
-            if (![string]::IsNullOrEmpty($response) -and $response.StatusCode -eq 200) {
-                Write-Host "API call to https://$($NODE_IP):10250/pods succeeded"
-                $isPodsAPISuccess = $true
-            }
-            else {
+            if (!$isPodsAPISuccess) {
                 try {
                     Write-Host "Making API call to http://$($NODE_IP):10255/pods"
                     $response = Invoke-WebRequest -uri http://$($NODE_IP):10255/pods  -UseBasicParsing
@@ -759,6 +738,7 @@ function Get-ContainerRuntime {
                         Write-Host "API call to http://$($NODE_IP):10255/pods succeeded"
                         $isPodsAPISuccess = $true
                         $cAdvisorIsSecure = "false"
+                        $podsContent = $response.Content
                     }
                 }
                 catch {
@@ -772,8 +752,8 @@ function Get-ContainerRuntime {
             [System.Environment]::SetEnvironmentVariable("IS_SECURE_CADVISOR_PORT", $cAdvisorIsSecure, "Machine")
 
             if ($isPodsAPISuccess) {
-                if (![string]::IsNullOrEmpty($response.Content)) {
-                    $podList = $response.Content | ConvertFrom-Json
+                if (![string]::IsNullOrEmpty($podsContent)) {
+                    $podList = $podsContent | ConvertFrom-Json
                     if (![string]::IsNullOrEmpty($podList)) {
                         $podItems = $podList.Items
                         if ($podItems.Length -gt 0) {
