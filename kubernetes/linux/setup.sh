@@ -99,7 +99,8 @@ rm -rf /usr/lib/ruby/gems/3.3.0/gems/fluentd-$fluentd_version/test/
 echo "$(fluentd --version)" >> packages_version.txt
 fluentd --setup ./fluent
 
-gem_install_with_retry gyoku iso8601 bigdecimal --no-doc
+# ponytail: bigdecimal comes bundled with Ruby (3.1.5); no rubygems.org install needed.
+gem_install_with_retry gyoku iso8601 --no-doc
 gem_install_with_retry tomlrb -v "2.0.1" --no-document
 gem_install_with_retry ipaddress --no-document
 gem_install_with_retry jwt -v "3.2.0" --no-document
