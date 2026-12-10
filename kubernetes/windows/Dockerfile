@@ -55,6 +55,14 @@ ENV COMPlus_ThreadPool_UnfairSemaphoreSpinLimit 0
 
 WORKDIR /opt/amalogswindows/scripts/powershell
 
+# fluentd 1.19 (io-endpoint) pulls in the openssl gem, which builds against the MSYS2 UCRT64 OpenSSL and looks for its CA
+# bundle under msys64\ucrt64\etc\ssl. MSYS2 does not ship one there (mingw-w64-ucrt-x86_64-ca-certificates is not
+# installed), so Ruby TLS would trust nothing. Seed it from the RubyInstaller CA bundle, as Ruby 3.1 used.
+RUN $ErrorActionPreference = 'Stop'; \
+    $bundle = (& C:\ruby33\bin\ruby.exe -ropenssl -e 'print OpenSSL::X509::DEFAULT_CERT_FILE').Replace('/', '\'); \
+    if (-not (Test-Path $bundle)) { New-Item -ItemType Directory -Force (Split-Path $bundle) | Out-Null; Copy-Item C:\ruby33\ssl\cert.pem $bundle }; \
+    Write-Host ('Ruby CA bundle: ' + $bundle)
+
 # Distrust the eMudhra CAs affected by the October 2026 intermediate CA key compromise. Ruby (fluentd) trusts its
 # own CA bundle instead of the Windows certificate stores, so Windows' automatic distrust does not reach it.
 # The script fails the build when a check fails; keep it in its own RUN so nothing can mask its exit code.
