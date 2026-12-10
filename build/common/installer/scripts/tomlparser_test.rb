@@ -343,4 +343,28 @@ class TomlParserTest < Minitest::Test
     assert_equal "*.csv2", result[:env]["AZMON_CLUSTER_LOG_TAIL_EXCLUDE_PATH"]
     assert_equal "podlabels,#{value}", result[:env]["AZMON_KUBERNETES_METADATA_INCLUDES_FIELDS"]
   end
+
+  def test_windows_env_file_rejects_control_characters_in_values
+    value = "tenant\nUNEXPECTED_SETTING=1"
+    config = <<~TOML
+      [log_collection_settings.stdout]
+      enabled = true
+      exclude_namespaces = [#{JSON.generate(value)}]
+      [log_collection_settings.stderr]
+      enabled = true
+      exclude_namespaces = ["tenant-a"]
+    TOML
+    result = run_parser(config, "windows")
+
+    refute_includes result[:windows], "UNEXPECTED_SETTING"
+    assert_match(/^AZMON_STDOUT_EXCLUDED_NAMESPACES=$/, result[:windows])
+    assert_includes result[:windows], "AZMON_STDERR_EXCLUDED_NAMESPACES=tenant-a\n"
+    result[:windows].each_line { |line| assert_match(/\A[A-Z][A-Z0-9_]*=[^\r\n]*\n\z/, line) }
+  end
+
+  def test_windows_env_file_preserves_supported_values
+    result = run_parser("[log_collection_settings.stdout]\nenabled = true\nexclude_namespaces = [\"a\", \"b\"]\n", "windows")
+
+    assert_includes result[:windows], "AZMON_STDOUT_EXCLUDED_NAMESPACES=a,b\n"
+  end
 end
