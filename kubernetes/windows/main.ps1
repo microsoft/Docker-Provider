@@ -688,9 +688,16 @@ function Set-EnvironmentVariablesFromFile {
         return
     }
 
+    # Only well-formed KEY=value lines for the variables the config parsers generate are imported.
+    $allowedKeyPattern = '^(AZMON_|FBIT_|GENEVA_|MONITORING_)[A-Z0-9_]+$|^(DISABLE_TELEMETRY|ENABLE_CUSTOM_METRICS|ENABLE_FBIT_INTERNAL_METRICS|ENABLE_FBIT_THREADING|ENABLE_HIGH_LOG_SCALE_MODE|IGNORE_PROXY_SETTINGS|OUTPUT_FORWARD_RETRY_LIMIT|OUTPUT_FORWARD_WORKERS_COUNT|REQUIRE_ACK_RESPONSE|STORAGE_TOTAL_LIMIT_SIZE_MB|TELEMETRY_CUSTOM_PROM_MONITOR_PODS|WAITTIME_PORT_25229)$'
     $envVars = @{}
     Get-Content -Path $filePath | ForEach-Object {
+        if ([string]::IsNullOrWhiteSpace($_)) { return }
         $key, $value = $_ -split '='
+        if ($_ -notmatch '=' -or $key -cnotmatch $allowedKeyPattern) {
+            Write-Host "Skipping unexpected entry in '$filePath'"
+            return
+        }
         $envVars[$key] = $value
     }
 
