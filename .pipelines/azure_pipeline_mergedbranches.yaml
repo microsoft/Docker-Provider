@@ -310,9 +310,20 @@ extends:
           condition: succeeded()
         - bash: |
             set -euxo pipefail
-            oras attach ${{ variables.repoImageName }}:$(linuxImagetag) \
+            image="${{ variables.repoImageName }}:$(linuxImagetag)"
+            targets=$(oras manifest fetch "$image" | jq -er --arg image "$image" --arg repo "${{ variables.repoImageName }}" '
+              if type != "object" then error("Invalid manifest")
+              elif has("manifests") then
+                if (.manifests | type) != "array" or (.manifests | length) == 0 then error("Invalid manifest index")
+                elif any(.manifests[]; (.digest | type) != "string" or (.digest | length) == 0) then error("Invalid child digest")
+                else [$image, (.manifests[].digest | $repo + "@" + .)] end
+              else [$image] end | .[]')
+            eol=$(date -u -d '-1 hour' +"%Y-%m-%dT%H:%M:%SZ")
+            while IFS= read -r target; do
+              oras attach "$target" \
                 --artifact-type 'application/vnd.microsoft.artifact.lifecycle' \
-                --annotation "vnd.microsoft.artifact.lifecycle.end-of-life.date=$(date -u -d '-1 hour' +"%Y-%m-%dT%H:%M:%SZ")"
+                --annotation "vnd.microsoft.artifact.lifecycle.end-of-life.date=$eol"
+            done <<< "$targets"
           workingDirectory: $(Build.ArtifactStagingDirectory)/linux/
           displayName: "ORAS Push Artifacts in $(Build.ArtifactStagingDirectory)/linux/"
           condition: succeeded()
@@ -921,7 +932,24 @@ extends:
           condition: succeeded()
         - powershell: |
             $env:PATH = "$env:USERPROFILE\bin;$env:PATH"
-            oras attach ${{ variables.repoImageName }}:$(windowsImageTag) --artifact-type 'application/vnd.microsoft.artifact.lifecycle' --annotation "vnd.microsoft.artifact.lifecycle.end-of-life.date=$(powershell -Command "(Get-Date).AddHours(-1).ToString('yyyy-MM-ddTHH:mm:ssZ')")"
+            $image = "${{ variables.repoImageName }}:$(windowsImageTag)"
+            $manifest = oras manifest fetch $image
+            if ($LASTEXITCODE -ne 0) { throw "Failed to fetch manifest for $image" }
+            $parsed = $manifest | ConvertFrom-Json -ErrorAction Stop
+            if (!$parsed -or $parsed -is [array] -or $parsed -isnot [pscustomobject]) { throw "Invalid manifest for $image" }
+            $targets = @($image)
+            if ($parsed.PSObject.Properties['manifests']) {
+              if ($parsed.manifests -isnot [array] -or $parsed.manifests.Count -eq 0) { throw "Invalid manifest index for $image" }
+              foreach ($child in $parsed.manifests) {
+                if ($child.digest -isnot [string] -or !$child.digest) { throw "Invalid child digest for $image" }
+                $targets += "${{ variables.repoImageName }}@$($child.digest)"
+              }
+            }
+            $eol = (Get-Date).ToUniversalTime().AddHours(-1).ToString('yyyy-MM-ddTHH:mm:ssZ')
+            foreach ($target in $targets) {
+              oras attach $target --artifact-type 'application/vnd.microsoft.artifact.lifecycle' --annotation "vnd.microsoft.artifact.lifecycle.end-of-life.date=$eol"
+              if ($LASTEXITCODE -ne 0) { throw "Failed to attach lifecycle annotation to $target" }
+            }
           workingDirectory: $(Build.ArtifactStagingDirectory)/windows
           displayName: "Run oras attach"
           condition: succeeded()
