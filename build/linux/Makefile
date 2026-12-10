@@ -133,7 +133,8 @@ endif
 # For arm64 architecture
 ifeq ($(PF_ARCH),arm64)
 	sudo apt install cmake bison flex -y
-	# Clone the repository and build from source
+	# Clone the repository and build from source, hardened like the amd64 release packages
+	# (the Debian cross compiler enables no stack protector or FORTIFY_SOURCE by default)
 	git clone --recursive https://github.com/calyptia/cmetrics.git
 	cd cmetrics && \
 	git checkout v$(CMETRICS_VERSION) && \
@@ -141,7 +142,8 @@ ifeq ($(PF_ARCH),arm64)
 	git -c protocol.version=2 submodule update --init --force --depth=1 && \
 	git submodule foreach git config --local gc.auto 0 && \
 	cmake -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++ \
-	-DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc . && \
+	-DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc \
+	-DCMAKE_C_FLAGS="-O2 -fstack-protector-strong -D_FORTIFY_SOURCE=2" . && \
 	make && \
 	make install
 endif
