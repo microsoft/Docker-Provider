@@ -193,39 +193,39 @@ variables:
         }
       }
 
-  - name: USNatConfigurationOverrides
-    value: |
-      {
-        "ConfigurationSpecification": {
-          "settings": {
-            "extensionTypeName": "microsoft.azuremonitor.containers",
-            "packageConfig": "microsoft.azuremonitor.containers-pkg092025",
-            "helmChartUrl": "mcr.microsoft.eaglex.ic.gov/azuremonitor/helmchart/containerinsights/ciprod/azuremonitor-containers",
-            "userAssignedIdentity": "/subscriptions/f8272cc8-8c5a-438c-ad5c-21264c697c53/resourcegroups/ContainerInsights-AI/providers/Microsoft.ManagedIdentity/userAssignedIdentities/ContainerInsights-MI",
-            "version": "$(extensionVersionValue)",
-            "releaseTrain": "${{ parameters.releaseTrain }}",
-            "rollbackVersion": "${{ replace(format('{0}-arc', parameters.rollbackVersion), 'none-arc', '') }}",
-            "kustoGatingWaitDuration": "PT1H"
-          }
-        }
-      }
+  # - name: USNatConfigurationOverrides
+  #   value: |
+  #     {
+  #       "ConfigurationSpecification": {
+  #         "settings": {
+  #           "extensionTypeName": "microsoft.azuremonitor.containers",
+  #           "packageConfig": "microsoft.azuremonitor.containers-pkg092025",
+  #           "helmChartUrl": "mcr.microsoft.eaglex.ic.gov/azuremonitor/helmchart/containerinsights/ciprod/azuremonitor-containers",
+  #           "userAssignedIdentity": "/subscriptions/f8272cc8-8c5a-438c-ad5c-21264c697c53/resourcegroups/ContainerInsights-AI/providers/Microsoft.ManagedIdentity/userAssignedIdentities/ContainerInsights-MI",
+  #           "version": "$(extensionVersionValue)",
+  #           "releaseTrain": "${{ parameters.releaseTrain }}",
+  #           "rollbackVersion": "${{ replace(format('{0}-arc', parameters.rollbackVersion), 'none-arc', '') }}",
+  #           "kustoGatingWaitDuration": "PT1H"
+  #         }
+  #       }
+  #     }
 
-  - name: USSecConfigurationOverrides
-    value: |
-      {
-        "ConfigurationSpecification": {
-          "settings": {
-            "extensionTypeName": "microsoft.azuremonitor.containers",
-            "packageConfig": "microsoft.azuremonitor.containers-pkg092025",
-            "helmChartUrl": "mcr.microsoft.scloud/azuremonitor/helmchart/containerinsights/ciprod/azuremonitor-containers",
-            "userAssignedIdentity": "/subscriptions/3be87dbe-53e1-410a-b8b7-a0d8fa86a9e9/resourcegroups/ContainerInsights-AI/providers/Microsoft.ManagedIdentity/userAssignedIdentities/ContainerInsights-MI",
-            "version": "$(extensionVersionValue)",
-            "releaseTrain": "${{ parameters.releaseTrain }}",
-            "rollbackVersion": "${{ replace(format('{0}-arc', parameters.rollbackVersion), 'none-arc', '') }}",
-            "kustoGatingWaitDuration": "PT1H"
-          }
-        }
-      }
+  # - name: USSecConfigurationOverrides
+  #   value: |
+  #     {
+  #       "ConfigurationSpecification": {
+  #         "settings": {
+  #           "extensionTypeName": "microsoft.azuremonitor.containers",
+  #           "packageConfig": "microsoft.azuremonitor.containers-pkg092025",
+  #           "helmChartUrl": "mcr.microsoft.scloud/azuremonitor/helmchart/containerinsights/ciprod/azuremonitor-containers",
+  #           "userAssignedIdentity": "/subscriptions/3be87dbe-53e1-410a-b8b7-a0d8fa86a9e9/resourcegroups/ContainerInsights-AI/providers/Microsoft.ManagedIdentity/userAssignedIdentities/ContainerInsights-MI",
+  #           "version": "$(extensionVersionValue)",
+  #           "releaseTrain": "${{ parameters.releaseTrain }}",
+  #           "rollbackVersion": "${{ replace(format('{0}-arc', parameters.rollbackVersion), 'none-arc', '') }}",
+  #           "kustoGatingWaitDuration": "PT1H"
+  #         }
+  #       }
+  #     }
 
   - name: LinuxContainerImage
     value: 'mcr.microsoft.com/oss/go/microsoft/golang:1.24.2-fips-azurelinux3.0'
