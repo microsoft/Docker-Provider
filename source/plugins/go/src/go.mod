@@ -1,6 +1,6 @@
 module Docker-Provider/source/plugins/go/src
 
-go 1.27.4
+go 1.27.5
 
 // This is temporary. The underlying defect is an EVP_PKEY_Q_keygen allowlist that
 // rejects provider-supplied key names, so ML-KEM-768 fetches but will not generate; it
@@ -22,9 +22,9 @@ require (
 	github.com/tinylib/msgp v1.6.5
 	github.com/ugorji/go/codec v1.3.2
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1
-	k8s.io/api v0.37.2
-	k8s.io/apimachinery v0.37.2
-	k8s.io/client-go v0.37.2
+	k8s.io/api v0.37.4
+	k8s.io/apimachinery v0.37.4
+	k8s.io/client-go v0.37.4
 )
 
 require (
