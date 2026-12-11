@@ -7,6 +7,50 @@ require "tomlrb"
 require_relative "ConfigParseErrorLogger"
 require "fileutils"
 
+if ARGV == ["--resolve-defaults"]
+  files = if File.exist?("/etc/config/kube.conf")
+            ["/etc/opt/microsoft/docker-cimprov/telegraf-rs.conf", "/opt/telegraf-test-rs.conf"]
+          elsif ENV["CONTAINER_TYPE"].to_s.strip.casecmp("PrometheusSidecar") == 0
+            ["/etc/opt/microsoft/docker-cimprov/telegraf-prom-side-car.conf", "/opt/telegraf-test-prom-side-car.conf"]
+          else
+            ["/etc/opt/microsoft/docker-cimprov/telegraf.conf", "/opt/telegraf-test.conf"]
+          end
+  # Only agent-owned placeholders may inject TOML structure; customer values stay quoted.
+  structural_defaults = %w[AZMON_DS_PROM_URLS AZMON_DS_PROM_FIELDPASS AZMON_DS_PROM_FIELDDROP
+                           AZMON_TELEGRAF_CUSTOM_PROM_URLS AZMON_TELEGRAF_CUSTOM_PROM_K8S_SERVICES
+                           AZMON_TELEGRAF_CUSTOM_PROM_FIELDPASS AZMON_TELEGRAF_CUSTOM_PROM_FIELDDROP
+                           AZMON_TELEGRAF_CUSTOM_PROM_MONITOR_PODS AZMON_TELEGRAF_CUSTOM_PROM_SCRAPE_SCOPE
+                           AZMON_TELEGRAF_CUSTOM_PROM_KUBERNETES_LABEL_SELECTOR
+                           AZMON_TELEGRAF_CUSTOM_PROM_KUBERNETES_FIELD_SELECTOR
+                           AZMON_TELEGRAF_CUSTOM_PROM_PLUGINS_WITH_NAMESPACE_FILTER AZMON_TELEGRAF_OSM_PROM_PLUGINS]
+  files.each do |path|
+    next unless File.file?(path)
+    text = File.read(path, encoding: "UTF-8").gsub(/^([ \t]*(?:(?:urls|field(?:pass|drop|include|exclude)|kubernetes_services)[ \t]*=[ \t]*)?)\$([A-Z0-9_]+)[ \t]*$/) do |line|
+      prefix, name = Regexp.last_match(1), Regexp.last_match(2)
+      next line unless structural_defaults.include?(name)
+      next prefix + ENV[name] unless ENV[name].nil?
+      # Unset used to fail the whole Telegraf load; dropping the option keeps startup and Telegraf running.
+      puts "config::warning:#{name} is not set, commenting out '#{line.strip}' in #{path}"
+      "# #{line.strip}"
+    end
+    text = text.gsub(/^([ \t]*interval[ \t]*=[ \t]*)"\$(AZMON_DS_PROM_INTERVAL|AZMON_TELEGRAF_CUSTOM_PROM_INTERVAL)"[ \t]*$/) do |line|
+      prefix, name = Regexp.last_match(1), Regexp.last_match(2)
+      next line unless ENV[name].nil?
+      puts "config::warning:#{name} is not set, using 1m for Telegraf interval"
+      "#{prefix}\"1m\""
+    end
+    # Non-strict handling left unicode-escaped placeholder dollars literal; strict handling decodes them first.
+    text = text.gsub(/(\$*)(\\+)u0024AZMON_/) do |literal|
+      dollars, slashes = Regexp.last_match(1), Regexp.last_match(2)
+      next literal if slashes.length.even?
+      dollars += "$" if slashes.length == 1 && dollars.length.odd?
+      "#{dollars}#{slashes}u0024\\u0024AZMON_"
+    end
+    File.write(path, text)
+  end
+  exit
+end
+
 @promConfigMapMountPath = "/etc/config/settings/prometheus-data-collection-settings"
 @replicaset = "replicaset"
 @daemonset = "daemonset"
