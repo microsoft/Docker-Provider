@@ -88,11 +88,11 @@ ENV AZMON_COLLECT_ENV False
 ENV CI_CERT_LOCATION "C://oms.crt"
 ENV CI_KEY_LOCATION "C://oms.key"
 
-# Delete unnecessary files
-RUN Remove-Item -Recurse -Force -ErrorAction SilentlyContinue 'C:\ruby33\share\doc', \
+# Delete unnecessary files. Skip absent paths: a missing path fails the RUN even with -ErrorAction SilentlyContinue.
+RUN 'C:\ruby33\share\doc', \
 'C:\ruby33\ridk_use\ridk.ps1', \
 'C:\ruby33\lib\ruby\3.3.0\rdoc\generator\template\json_index\js', \
 'C:\ruby33\lib\ruby\3.3.0\rdoc\generator\template\darkfish\js', \
-'C:\ruby33\bin\ridk.ps1'
+'C:\ruby33\bin\ridk.ps1' | Where-Object { Test-Path $_ } | Remove-Item -Recurse -Force
 
 ENTRYPOINT ["powershell", "C:\\opt\\amalogswindows\\scripts\\powershell\\main.ps1"]
