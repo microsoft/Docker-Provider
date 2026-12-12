@@ -25,11 +25,10 @@ variables:
   # QEMU used to emulate linux/arm64 during the multi-arch docker build. Keep this current:
   # older QEMU builds make the emulated gcc segfault at random while compiling ruby native
   # gem extensions. MCR mirror of tonistiigi/binfmt, used to avoid Docker Hub rate limiting.
-  QEMU_BINFMT_IMAGE: 'mcr.microsoft.com/mirror/docker/tonistiigi/binfmt:qemu-v9.2.2-52@sha256:1b804311fe87047a4c96d38b4b3ef6f62fca8cd125265917a9e3dc3c996c39e6'
-  # Microsoft-built ORAS and Trivy from MCR, pinned by digest; binaries are copied out onto the agent.
-  ORAS_IMAGE: 'mcr.microsoft.com/oss/v2/oras-project/oras:v1.4.0-3@sha256:f35cc587e46e623e1eb2b81b7d5c643acd264e229708db55b5575c57665d5c4c'
-  TRIVY_IMAGE: 'mcr.microsoft.com/oss/v2/aquasecurity/trivy:v0.76.2-3@sha256:5fc77a14af53a2ece5f6ea6a139af07809081435657e3fc2bbefcef279a559a9'
-  HELM_IMAGE: 'mcr.microsoft.com/oss/v2/helm/helm:v3.15.2@sha256:da87c61cbf3d863b125e679df95c6b229dc5fc741db0d886a9027eebe074e5f4'
+  QEMU_BINFMT_IMAGE: 'mcr.microsoft.com/mirror/docker/tonistiigi/binfmt:qemu-v9.2.2-52'
+  # The Trivy tag follows MCR rebuilds.
+  ORAS_IMAGE: 'mcr.microsoft.com/oss/v2/oras-project/oras:v1.4.0-3'
+  TRIVY_IMAGE: 'mcr.microsoft.com/oss/v2/aquasecurity/trivy:v0.76.2'
   IS_PR: $[eq(variables['Build.Reason'], 'PullRequest')]
   IS_MAIN_BRANCH: $[eq(variables['Build.SourceBranchName'], 'ci_prod')]
   appRegistrationClientId: $[variables['APP_REGISTRATION_CLIENT_ID']]
@@ -262,11 +261,7 @@ extends:
               echo "##vso[task.logissue type=warning]Azure Linux base image version: $AZURELINUX_VERSION"
         - bash: |
             set -euo pipefail
-            ORAS_CONTAINER=$(docker create --platform linux/amd64 "$(ORAS_IMAGE)")
-            docker cp "$ORAS_CONTAINER:/usr/bin/oras" ./oras
-            docker rm "$ORAS_CONTAINER"
-            sudo install -m 0755 ./oras /usr/local/bin/oras
-            rm ./oras
+            bash "$(Build.SourcesDirectory)/scripts/build/linux/install-tool-from-image.sh" oras "$(ORAS_IMAGE)"
             oras version
             TARGET_ARTIFACT=$(oras manifest fetch ${{ variables.repoImageName }}:$(linuxImagetag) --descriptor)
             cat <<EOF >>$(Build.ArtifactStagingDirectory)/linux/payload.json
@@ -350,13 +345,13 @@ extends:
             echo "Docker images to scan: $dockerImagesToScan"
             echo "##vso[task.setvariable variable=dockerImagesToScan]$dockerImagesToScan"
           displayName: 'Set Docker images to scan'
-      # 1ES validationJob: the scanner DB is not a shipped build input. A failure still fails
-      # this stage, which gates Deploy_and_Test_Images_In_Dev_Clusters.
+      # Keep the scanner DB outside the artifact-producing job.
       - job: trivy_scan
         dependsOn: build_linux
         templateContext:
           type: validationJob
         steps:
+        - checkout: self
         - task: DownloadPipelineArtifact@2
           displayName: "Download linux-drop"
           inputs:
@@ -376,11 +371,7 @@ extends:
               IMAGE_DIGEST=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["containerimage.digest"])' "$(Pipeline.Workspace)/linux-drop/linux/metadata.json") || exit 1
               SCAN_REF="${{ variables.repoImageName }}@$IMAGE_DIGEST"
               echo "Scanning $SCAN_REF"
-              TRIVY_CONTAINER=$(docker create --platform linux/amd64 "$(TRIVY_IMAGE)")
-              docker cp "$TRIVY_CONTAINER:/usr/bin/trivy" ./trivy
-              docker rm "$TRIVY_CONTAINER"
-              sudo install -m 0755 ./trivy /usr/local/bin/trivy
-              rm ./trivy
+              bash "$(Build.SourcesDirectory)/scripts/build/linux/install-tool-from-image.sh" trivy --pull always "$(TRIVY_IMAGE)" || exit 1
               PRIMARY_TRIVY_DB_REPOSITORY="ghcr.io/aquasecurity/trivy-db"
               SECONDARY_TRIVY_DB_REPOSITORY="public.ecr.aws/aquasecurity/trivy-db"
               PRIMARY_TRIVY_JAVA_DB_REPOSITORY="ghcr.io/aquasecurity/trivy-java-db"
@@ -447,8 +438,6 @@ extends:
             filePath: $(System.DefaultWorkingDirectory)/scripts/build/windows/install-build-pre-requisites.ps1
             arguments: '-UsePreinstalledDocker'
           displayName: 'install prereqs'
-        # The 1ES image's toolcache Ruby and C:\msys64 replace Chocolatey Ruby/MSYS2 in the Dockerfile;
-        # build\windows\stage-ruby.ps1 (called by Makefile.ps1) stages it with the gems into the image.
         - task: UseRubyVersion@0
           displayName: 'Use preinstalled Ruby 3.3'
           inputs:
@@ -680,8 +669,6 @@ extends:
             filePath: $(System.DefaultWorkingDirectory)/scripts/build/windows/install-build-pre-requisites.ps1
             arguments: '-UsePreinstalledDocker'
           displayName: 'install prereqs'
-        # The 1ES image's toolcache Ruby and C:\msys64 replace Chocolatey Ruby/MSYS2 in the Dockerfile;
-        # build\windows\stage-ruby.ps1 (called by Makefile.ps1) stages it with the gems into the image.
         - task: UseRubyVersion@0
           displayName: 'Use preinstalled Ruby 3.3'
           inputs:
@@ -948,6 +935,7 @@ extends:
         variables:
           windowsImageTag: $[ dependencies.common.outputs['setup.windowsImageTag'] ]
         steps:
+        - checkout: self
         - task: AzureCLI@2
           displayName: "Log in to ACR and create Windows signing payload"
           inputs:
@@ -959,13 +947,7 @@ extends:
               az account set -s ${{ variables.subscription }}
               az acr login -n ${{ variables.containerRegistry }}
               mkdir -p "$(Build.ArtifactStagingDirectory)/windows"
-              ORAS_CONTAINER=$(docker create --platform linux/amd64 "$(ORAS_IMAGE)")
-              trap 'docker rm -f "$ORAS_CONTAINER" >/dev/null 2>&1 || true' EXIT
-              docker cp "$ORAS_CONTAINER:/usr/bin/oras" ./oras
-              docker rm "$ORAS_CONTAINER"
-              trap - EXIT
-              sudo install -m 0755 ./oras /usr/local/bin/oras
-              rm ./oras
+              bash "$(Build.SourcesDirectory)/scripts/build/linux/install-tool-from-image.sh" oras "$(ORAS_IMAGE)"
               oras version
               TARGET_ARTIFACT=$(oras manifest fetch ${{ variables.repoImageName }}:$(windowsImageTag) --descriptor)
               printf '{"targetArtifact":%s}\n' "$TARGET_ARTIFACT" > "$(Build.ArtifactStagingDirectory)/windows/payload.json"
@@ -1043,15 +1025,10 @@ extends:
             artifactName: helm-chart-drop
             condition: and(succeeded(), eq(variables.IS_PR, false), eq(variables.IS_MAIN_BRANCH, true))
         steps:
-        - bash: |
-            set -euo pipefail
-            HELM_CONTAINER=$(docker create --platform linux/amd64 "$(HELM_IMAGE)")
-            docker cp "$HELM_CONTAINER:/usr/bin/helm" ./helm
-            docker rm "$HELM_CONTAINER"
-            sudo install -m 0755 ./helm /usr/local/bin/helm
-            rm ./helm
-            helm version
+        - task: HelmInstaller@1
           displayName: "Install Helm"
+          inputs:
+            helmVersionToInstall: 'latest'
         - bash: |
             set -e
             mkdir -p $(Build.ArtifactStagingDirectory)/helm-chart

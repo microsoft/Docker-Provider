@@ -217,13 +217,7 @@ Docker image for windows agent can only build on Windows machine with `Docker fo
 
 Install pre-requisites based on OS platform you will be using to build the windows agent code
 
-Install Go 1.27.4 and add its `bin` directory to `PATH` before running the build.
-The prerequisites script does not install Go; the official pipeline uses `GoTool@0`
-with the Microsoft build of Go.
-
-The Windows image ships a Ruby runtime staged on the build machine by `build\windows\stage-ruby.ps1`
-(called from `Makefile.ps1`). Install RubyInstaller Ruby 3.3 (x64, with Devkit), add it to `PATH` and run
-`ridk install 3` before building. The official pipeline uses the 1ES agent's preinstalled Ruby and MSYS2.
+Install Go 1.27.4 and add it to `PATH`. On Windows, also install RubyInstaller Ruby 3.3 (x64, with Devkit), add it to `PATH`, and run `ridk install 3` before building.
 
 #### Option 1 - Using Windows Machine to Build the Windows agent
 
@@ -314,7 +308,7 @@ pwsh #switch to powershell
 
 ####  On Windows machine, build and Push Docker Image
 
-> Note: Docker image for windows container can only built on windows hence you will have to execute below commands on windows via accessing network share or copying published bits amalogswindows under kubernetes directory on to windows machine.
+> Note: Docker image for windows container can only built on windows hence you will have to execute below commands on windows via accessing network share or copying published bits amalogswindows under kubernetes directory on to windows machine
 > `Makefile.ps1` skips Ruby staging on Linux, so first run `build\windows\stage-ruby.ps1 -Destination <repo>\kubernetes\windows\amalogswindows\rubyruntime` on Windows.
 
 ```

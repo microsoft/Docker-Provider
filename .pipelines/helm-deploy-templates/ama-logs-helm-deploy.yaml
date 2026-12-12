@@ -62,9 +62,6 @@ parameters:
 - name: dependsOn
   type: object
   default: []
-- name: helmImage
-  type: string
-  default: 'mcr.microsoft.com/oss/v2/helm/helm:v3.15.2@sha256:da87c61cbf3d863b125e679df95c6b229dc5fc741db0d886a9027eebe074e5f4'
 
 jobs:
 - deployment: Deploy_AmaLogs_${{ replace(parameters.clusterName, '-', '_') }}
@@ -110,15 +107,10 @@ jobs:
             echo "----- generated Chart.yaml -----"
             cat Chart.yaml
           displayName: 'Generate Chart.yaml and values.yaml from templates'
-        - bash: |
-            set -euo pipefail
-            HELM_CONTAINER=$(docker create --platform linux/amd64 "${{ parameters.helmImage }}")
-            docker cp "$HELM_CONTAINER:/usr/bin/helm" ./helm
-            docker rm "$HELM_CONTAINER"
-            sudo install -m 0755 ./helm /usr/local/bin/helm
-            rm ./helm
-            helm version
+        - task: HelmInstaller@1
           displayName: Install Helm
+          inputs:
+            helmVersionToInstall: 'latest'
         - task: AzureCLI@2
           displayName: 'Detect Kubernetes Version'
           inputs:
@@ -154,5 +146,5 @@ jobs:
             ${{ else }}:
               overrideValues: 'global.commonGlobals.CloudEnvironment=${{ parameters.cloudEnvironment }},global.commonGlobals.Region=${{ parameters.region }},global.commonGlobals.Versions.Kubernetes=$(K8S_VERSION),Azure.Cluster.ResourceId=$(AKS_RESOURCE_ID),OmsAgent.aksResourceID=$(AKS_RESOURCE_ID),OmsAgent.accessTokenSecretName=${{ parameters.accessTokenSecretName }},OmsAgent.workspaceID=${{ parameters.workspaceId }},OmsAgent.imageRepository=${{ parameters.imageRepository }},OmsAgent.imageTagLinux=${{ parameters.amalogsLinuxImage }},OmsAgent.imageTagWindows=${{ parameters.amalogsWindowsImage }}'
             waitForExecution: false
-            arguments: '--timeout 10m --install'
+            arguments: '--timeout 10m --install --server-side=true --force-conflicts'
             
