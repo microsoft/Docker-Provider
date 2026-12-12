@@ -9,10 +9,10 @@ additional questions or comments.
 
 ## Release History
 ### 12/05/2026 -
-##### Version mcr.microsoft.com/azuremonitor/containerinsights/ciprod:3.11.0-<tbd> (linux)
-##### Version mcr.microsoft.com/azuremonitor/containerinsights/ciprod:win-3.11.0-<tbd> (windows)
+##### Version mcr.microsoft.com/azuremonitor/containerinsights/ciprod:3.11.0-ci-prod-12-08-2026-8c3fe347 (linux)
+##### Version mcr.microsoft.com/azuremonitor/containerinsights/ciprod:win-3.11.0-ci-prod-12-08-2026-8c3fe347 (windows)
 - Linux
-  - azurelinux 3.0 (<tbd>)
+  - [azurelinux 3.0.20261116](https://github.com/microsoft/azurelinux/releases/tag/3.0.20261116-3.0)
   - Golang - 1.27.4
   - Ruby - 3.3.14
   - MDSD - 1.46.1
@@ -29,6 +29,9 @@ additional questions or comments.
 ##### Code change log
 ## What's Changed
 - Common (Linux + Windows)
+    * fix(deps): address bug 41056158 x/net CVEs by @mthompson83 in https://github.com/microsoft/Docker-Provider/pull/1858
+    * fix: Harden ama-logs ConfigMap handling by @gracewehner in https://github.com/microsoft/Docker-Provider/pull/1828
+    * Safely persist kubelet-derived startup environment values by @rashmichandrashekar in https://github.com/microsoft/Docker-Provider/pull/1840
     * Upgrade mdsd to 1.46.1, fluent-bit to 5.2.1 and Ruby to 3.3.14 by @suyadav1 in https://github.com/microsoft/Docker-Provider/pull/1849
     * chore(deps): Upgrade Go to 1.27.4 and update dependencies by @azure-monitor-assistant in https://github.com/microsoft/Docker-Provider/pull/1841
     * Upgrade telegraf-agent to 1.40.4 by @azure-monitor-assistant in https://github.com/microsoft/Docker-Provider/pull/1845
@@ -36,6 +39,7 @@ additional questions or comments.
     * Use mcr.azure.cn for ama-logs images in Azure China AKS by @suyadav1 in https://github.com/microsoft/Docker-Provider/pull/1843
 
 - Infra
+    * Pin GitHub Actions to full-length commit SHAs by @suyadav1 in https://github.com/microsoft/Docker-Provider/pull/1859
     * Repin app-monitoring Container Insights template to ci_prod commit by @suyadav1 in https://github.com/microsoft/Docker-Provider/pull/1848
     * Move AKS Container Insights onboarding scripts to Azure Monitor Profile by @suyadav1 in https://github.com/microsoft/Docker-Provider/pull/1825
     * ci: publish and sign cidev images on PR (/azp run) builds by @suyadav1 in https://github.com/microsoft/Docker-Provider/pull/1844
