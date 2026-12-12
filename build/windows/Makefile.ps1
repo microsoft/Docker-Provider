@@ -177,16 +177,11 @@ if ($isCDPxEnvironment) {
     throw "Failed to download github.com/calyptia/cmetrics-go@v0.1.9 through GOPROXY."
   }
   $cmetricsGoPath = Join-Path -Path $inputdir -ChildPath "cmetrics-go"
-  New-Item -Path $cmetricsGoPath -ItemType Directory -ErrorAction Stop | Out-Null
-  Get-ChildItem -LiteralPath $moduleInfo.Dir -Force | Copy-Item -Destination $cmetricsGoPath -Recurse -Force
-  Set-Location -Path $cmetricsGoPath
-  cp $inputdir\cmetrics_windows.go .
-
-  Set-Location -Path $inputdir
-  # Append a string to go.mod file
-  $goModFile = Get-Content -Path $inputdir\go.mod
-  $goModFile += "replace github.com/calyptia/cmetrics-go => ./cmetrics-go"
-  $goModFile | Set-Content -Path $inputdir\go.mod
+  New-Item -Path $cmetricsGoPath -ItemType Directory -Force -ErrorAction Stop | Out-Null
+  Get-ChildItem -LiteralPath $moduleInfo.Dir -Force | Copy-Item -Destination $cmetricsGoPath -Recurse -Force -ErrorAction Stop
+  Copy-Item -Path $inputdir\cmetrics_windows.go -Destination $cmetricsGoPath -Force -ErrorAction Stop
+  go mod edit -replace 'github.com/calyptia/cmetrics-go=./cmetrics-go'
+  if ($LASTEXITCODE -ne 0) { throw 'Failed to configure the local cmetrics-go module.' }
 
   cat $inputdir\go.mod
 

@@ -123,7 +123,7 @@ function Install-cmetrics() {
 	git -c protocol.version=2 submodule update --init --force --depth=1
 	git submodule foreach git config --local gc.auto 0
 	# The Prometheus text decoder is the only flex/bison user and cmetrics-go never calls it.
-	cmake --fresh -G "MinGW Makefiles" -DCMT_PROMETHEUS_TEXT_DECODER=Off -DCMAKE_C_FLAGS="-Wno-error=implicit-function-declaration" -DCMAKE_INSTALL_PREFIX="$destinationPath" .
+	cmake --fresh -G "MinGW Makefiles" -DCMT_ENABLE_PROMETHEUS_DECODER=Off -DCMAKE_C_FLAGS="-Wno-error=implicit-function-declaration" -DCMAKE_INSTALL_PREFIX="$destinationPath" .
 	make
 	make install
 }
