@@ -376,7 +376,7 @@ extends:
               IMAGE_DIGEST=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["containerimage.digest"])' "$(Pipeline.Workspace)/linux-drop/linux/metadata.json") || exit 1
               SCAN_REF="${{ variables.repoImageName }}@$IMAGE_DIGEST"
               echo "Scanning $SCAN_REF"
-              TRIVY_CONTAINER=$(docker create --platform linux/amd64 "$(TRIVY_IMAGE)")
+              TRIVY_CONTAINER=$(docker create --pull always --platform linux/amd64 "$(TRIVY_IMAGE)")
               docker cp "$TRIVY_CONTAINER:/usr/bin/trivy" ./trivy
               docker rm "$TRIVY_CONTAINER"
               sudo install -m 0755 ./trivy /usr/local/bin/trivy
