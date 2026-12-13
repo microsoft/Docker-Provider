@@ -26,7 +26,7 @@ variables:
   # gem extensions. MCR mirror of tonistiigi/binfmt, used to avoid Docker Hub rate limiting.
   QEMU_BINFMT_IMAGE: 'mcr.microsoft.com/mirror/docker/tonistiigi/binfmt:qemu-v9.2.2-52'
   IS_PR: $[eq(variables['Build.Reason'], 'PullRequest')]
-  IS_MAIN_BRANCH: $[eq(variables['Build.SourceBranchName'], 'ci_prod')]
+  IS_MAIN_BRANCH: $[or(eq(variables['Build.SourceBranch'], 'refs/heads/ci_prod'), eq(variables['Build.SourceBranch'], 'refs/heads/hotfix/3.12.0-windows-base'))]
   appRegistrationClientId: $[variables['APP_REGISTRATION_CLIENT_ID']]
   appRegistrationTenantId: $[variables['APP_REGISTRATION_TENANT_ID']]
   esrpClientId: $[variables['ESRP_CLIENT_ID']]
@@ -438,7 +438,7 @@ extends:
               New-Item -Path "$(Build.ArtifactStagingDirectory)/windows" -ItemType Directory -Force
               cd kubernetes/windows
               # Build the Docker image
-              docker build --pull --isolation=hyperv --tag ${{ variables.repoImageName }}:$(windowsImageTag)-$(windows2019BaseImageVersion)-unsigned --build-arg WINDOWS_VERSION=$(windows2019BaseImageVersion) --build-arg IMAGE_TAG=$(windowsImageTag) --build-arg WINDOWS_AMA_URL=$(windowsAMAUrl) .
+              docker build --pull --isolation=hyperv --tag ${{ variables.repoImageName }}:$(windowsImageTag)-$(windows2019BaseImageVersion)-unsigned --build-arg WINDOWS_VERSION=10.0.17763.9625@sha256:087a7b0f6dcb6b0338bfa21a745bc648f7794372c911913e0c90b41eb76e1a20 --build-arg IMAGE_TAG=$(windowsImageTag) --build-arg WINDOWS_AMA_URL=$(windowsAMAUrl) .
           displayName: "Docker windows build for ltsc2019"
           retryCountOnTaskFailure: 2
         - task: PowerShell@2
@@ -647,7 +647,7 @@ extends:
               az account show
               az account set -s ${{ variables.subscription }}
               az acr login -n ${{ variables.containerRegistry }}
-              docker build --pull --isolation=hyperv --tag ${{ variables.repoImageName }}:$(windowsImageTag)-$(windows2022BaseImageVersion)-unsigned --build-arg WINDOWS_VERSION=$(windows2022BaseImageVersion) --build-arg IMAGE_TAG=$(windowsImageTag) --build-arg WINDOWS_AMA_URL=$(windowsAMAUrl) .
+              docker build --pull --isolation=hyperv --tag ${{ variables.repoImageName }}:$(windowsImageTag)-$(windows2022BaseImageVersion)-unsigned --build-arg WINDOWS_VERSION=10.0.20348.6019@sha256:bd297a590b34334c6985e02727de43f3bdb9b7e4b0eed94c847321424f7f849a --build-arg IMAGE_TAG=$(windowsImageTag) --build-arg WINDOWS_AMA_URL=$(windowsAMAUrl) .
         - task: PowerShell@2
           displayName: Extract files to sign
           inputs:
