@@ -8,6 +8,35 @@ information see the [Code of Conduct FAQ](https://opensource.microsoft.com/codeo
 additional questions or comments.
 
 ## Release History
+### 12/13/2026 -
+##### Version mcr.microsoft.com/azuremonitor/containerinsights/ciprod:3.12.0-<tbd> (linux)
+##### Version mcr.microsoft.com/azuremonitor/containerinsights/ciprod:win-3.12.0-<tbd> (windows)
+- Linux
+  - azurelinux 3.0 (<tbd>)
+  - Golang - 1.27.4
+  - Ruby - 3.3.14
+  - MDSD - 1.46.1
+  - Telegraf - 1.40.4
+  - Fluent-bit - 5.2.1
+  - Fluentd - 1.19.4
+- Windows
+  - Golang - 1.27.4
+  - Ruby - 3.1.1
+  - Windows AMA - 47.14.2
+  - Telegraf - 1.40.3
+  - Fluent-bit - 5.0.3
+  - Fluentd - 1.16.3
+##### Code change log
+## What's Changed
+- Common (Linux + Windows)
+    * fix(deps): address bug 41056158 x/net CVEs by @mthompson83 in https://github.com/microsoft/Docker-Provider/pull/1858
+    * fix: Harden ama-logs ConfigMap handling by @gracewehner in https://github.com/microsoft/Docker-Provider/pull/1828
+    * Safely persist kubelet-derived startup environment values by @rashmichandrashekar in https://github.com/microsoft/Docker-Provider/pull/1840
+
+- Infra
+    * Disable USNat and USSec Arc extension rollouts by @zanejohnson-azure in https://github.com/microsoft/Docker-Provider/pull/1866
+    * Pin GitHub Actions to full-length commit SHAs by @suyadav1 in https://github.com/microsoft/Docker-Provider/pull/1859
+
 ### 12/05/2026 -
 ##### Version mcr.microsoft.com/azuremonitor/containerinsights/ciprod:3.11.0-<tbd> (linux)
 ##### Version mcr.microsoft.com/azuremonitor/containerinsights/ciprod:win-3.11.0-<tbd> (windows)
