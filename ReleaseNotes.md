@@ -28,14 +28,8 @@ additional questions or comments.
   - Fluentd - 1.16.3
 ##### Code change log
 ## What's Changed
-- Common (Linux + Windows)
-    * fix(deps): address bug 41056158 x/net CVEs by @mthompson83 in https://github.com/microsoft/Docker-Provider/pull/1858
-    * fix: Harden ama-logs ConfigMap handling by @gracewehner in https://github.com/microsoft/Docker-Provider/pull/1828
-    * Safely persist kubelet-derived startup environment values by @rashmichandrashekar in https://github.com/microsoft/Docker-Provider/pull/1840
-
 - Infra
     * Disable USNat and USSec Arc extension rollouts by @zanejohnson-azure in https://github.com/microsoft/Docker-Provider/pull/1866
-    * Pin GitHub Actions to full-length commit SHAs by @suyadav1 in https://github.com/microsoft/Docker-Provider/pull/1859
 
 ### 12/05/2026 -
 ##### Version mcr.microsoft.com/azuremonitor/containerinsights/ciprod:3.11.0-<tbd> (linux)
