@@ -134,7 +134,7 @@ variables:
             "version": "$(extensionVersionValue)",
             "releaseTrain": "${{ parameters.releaseTrain }}",
             "rollbackVersion": "${{ replace(parameters.rollbackVersion, 'none', '') }}",
-            "kustoGatingWaitDuration": "PT1H"
+            "kustoGatingWaitDuration": "PT0H"
           }
         }
       }
@@ -150,7 +150,7 @@ variables:
             "version": "$(extensionVersionValue)",
             "releaseTrain": "${{ parameters.releaseTrain }}",
             "rollbackVersion": "${{ replace(parameters.rollbackVersion, 'none', '') }}",
-            "kustoGatingWaitDuration": "PT1H"
+            "kustoGatingWaitDuration": "PT0H"
           }
         }
       }
@@ -167,7 +167,7 @@ variables:
             "version": "$(extensionVersionValue)",
             "releaseTrain": "${{ parameters.releaseTrain }}",
             "rollbackVersion": "${{ replace(parameters.rollbackVersion, 'none', '') }}",
-            "kustoGatingWaitDuration": "PT1H"
+            "kustoGatingWaitDuration": "PT0H"
           }
         }
       }
@@ -184,7 +184,7 @@ variables:
             "version": "$(extensionVersionValue)",
             "releaseTrain": "${{ parameters.releaseTrain }}",
             "rollbackVersion": "${{ replace(parameters.rollbackVersion, 'none', '') }}",
-            "kustoGatingWaitDuration": "PT1H"
+            "kustoGatingWaitDuration": "PT0H"
           }
         }
       }
@@ -201,7 +201,7 @@ variables:
             "version": "$(extensionVersionValue)",
             "releaseTrain": "${{ parameters.releaseTrain }}",
             "rollbackVersion": "${{ replace(parameters.rollbackVersion, 'none', '') }}",
-            "kustoGatingWaitDuration": "PT1H"
+            "kustoGatingWaitDuration": "PT0H"
           }
         }
       }
@@ -218,7 +218,7 @@ variables:
             "version": "$(extensionVersionValue)",
             "releaseTrain": "${{ parameters.releaseTrain }}",
             "rollbackVersion": "${{ replace(parameters.rollbackVersion, 'none', '') }}",
-            "kustoGatingWaitDuration": "PT1H"
+            "kustoGatingWaitDuration": "PT0H"
           }
         }
       }
@@ -235,7 +235,7 @@ variables:
             "version": "$(extensionVersionValue)",
             "releaseTrain": "${{ parameters.releaseTrain }}",
             "rollbackVersion": "${{ replace(parameters.rollbackVersion, 'none', '') }}",
-            "kustoGatingWaitDuration": "PT1H"
+            "kustoGatingWaitDuration": "PT0H"
           }
         }
       }
