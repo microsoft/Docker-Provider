@@ -8,11 +8,35 @@ information see the [Code of Conduct FAQ](https://opensource.microsoft.com/codeo
 additional questions or comments.
 
 ## Release History
-### 12/13/2026 -
-##### Version mcr.microsoft.com/azuremonitor/containerinsights/ciprod:3.12.0-<tbd> (linux)
-##### Version mcr.microsoft.com/azuremonitor/containerinsights/ciprod:win-3.12.0-<tbd> (windows)
+### 12/15/2026 -
+##### Version mcr.microsoft.com/azuremonitor/containerinsights/ciprod:3.13.0-<tbd> (linux)
+##### Version mcr.microsoft.com/azuremonitor/containerinsights/ciprod:win-3.13.0-<tbd> (windows)
 - Linux
   - azurelinux 3.0 (<tbd>)
+  - Golang - 1.27.4
+  - Ruby - 3.3.14
+  - MDSD - 1.46.1
+  - Telegraf - 1.40.4
+  - Fluent-bit - 5.2.1
+  - Fluentd - 1.19.4
+- Windows
+  - Golang - 1.27.4
+  - Ruby - 3.1.1
+  - Windows AMA - 47.15.1
+  - Telegraf - 1.40.3
+  - Fluent-bit - 5.0.3
+  - Fluentd - 1.16.3
+##### Code change log
+## What's Changed
+- Common (Linux + Windows)
+    * fix(windows): upgrade AMA to 47.15.1 and remove the Troubleshooter folder by @rashmichandrashekar in https://github.com/microsoft/Docker-Provider/pull/1873
+    * fix(windows): bump CertificateGenerator .NET SDK to 10.0.116 (runtime 10.0.16) by @rashmichandrashekar in https://github.com/microsoft/Docker-Provider/pull/1872
+
+### 12/13/2026 -
+##### Version mcr.microsoft.com/azuremonitor/containerinsights/ciprod:3.12.0-ci-prod-12-13-2026-55f257de (linux)
+##### Version mcr.microsoft.com/azuremonitor/containerinsights/ciprod:win-3.12.0-ci-prod-12-13-2026-55f257de (windows)
+- Linux
+  - [azurelinux 3.0.20261207](https://github.com/microsoft/azurelinux/releases/tag/3.0.20261207-3.0)
   - Golang - 1.27.4
   - Ruby - 3.3.14
   - MDSD - 1.46.1
