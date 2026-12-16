@@ -71,10 +71,14 @@ foreach ($gem in $removeGems) {
     }
 }
 
+# Gems built with the updated MSYS2 toolchain import newer libwinpthread symbols (strptime needs clock_gettime64) than
+# RubyInstaller's ruby_builtin_dlls copy, which Ruby loads via its manifest. Ship the MSYS2 copy, as ci_prod does (#1877).
+Copy-Item -Path (Join-Path $env:MSYS2_PATH 'ucrt64\bin\libwinpthread-1.dll') -Destination (Join-Path $Destination 'bin\ruby_builtin_dlls\libwinpthread-1.dll') -Force
+
 $gemDir = (& $ruby -e 'print Gem.default_dir').Trim()
 Remove-Item -Path (Join-Path $gemDir 'cache\*.gem') -Force -ErrorAction SilentlyContinue
 Invoke-Checked $ruby @('-S', 'gem', 'sources', '--clear-all')
 
 # The image has no MSYS2, so load the gems without its DLL directory to catch a missing runtime DLL here.
-Invoke-Checked $ruby @('-e', 'RubyInstaller::Runtime.msys2_installation.disable_dll_search_paths; %w[fluent/version fluent/supervisor fluent/plugin/in_tail fluent/plugin/out_forward certstore oj win32/service win32/event win32/ipc tomlrb gyoku ipaddress jwt cool.io yajl msgpack].each { |f| require f }; puts Fluent::VERSION, RUBY_VERSION')
+Invoke-Checked $ruby @('-e', 'RubyInstaller::Runtime.msys2_installation.disable_dll_search_paths; %w[fluent/version fluent/supervisor fluent/plugin/in_tail fluent/plugin/out_forward certstore oj win32/service win32/event win32/ipc tomlrb gyoku ipaddress jwt cool.io yajl msgpack http_parser strptime].each { |f| require f }; puts Fluent::VERSION, RUBY_VERSION')
 Write-Host "Staged Ruby runtime at $Destination" -ForegroundColor Green
