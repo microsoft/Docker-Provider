@@ -26,6 +26,10 @@ RUN choco install -y ruby --version 3.1.1.1 --params "'/InstallDir:C:\ruby31'" \
 # without it step 3 requests package versions that MSYS2 mirrors have pruned (404).
 RUN refreshenv \
 && ridk install 2 3 \
+# Gems built with the updated toolchain import newer libwinpthread symbols (strptime needs clock_gettime64), but Ruby loads
+# RubyInstaller 3.1.1's older copy from ruby_builtin_dlls through its manifest, so they fail with "The specified procedure
+# could not be found". Use the MSYS2 copy instead; nothing under C:\ruby31 imports the few symbols it no longer exports.
+&& copy /Y C:\ruby31\msys64\ucrt64\bin\libwinpthread-1.dll C:\ruby31\bin\ruby_builtin_dlls\libwinpthread-1.dll \
 && echo gem: --no-document >> C:\ProgramData\gemrc \
 # The updated MSYS2 GCC (15+) defaults to C23, which breaks native gems built against Ruby 3.1 headers on Windows
 # (https://bugs.ruby-lang.org/issues/21286, not fixed in 3.1). mkmf reads CONFIGURE_ARGS; --with-cflags replaces
@@ -47,6 +51,8 @@ RUN refreshenv \
 && gem install gyoku -v 1.3.1 \
 && gem install ipaddress -v 0.8.3 \
 && gem install jwt -v 3.2.0 \
+# Fail the build if a native gem cannot be loaded
+&& ruby -roj -rmsgpack -ryajl -rcool.io -rhttp_parser -rstrptime -rcertstore -rwin32/api -e exit \
 && gem sources --clear-all
 
 # Remove gem cache and chocolatey
