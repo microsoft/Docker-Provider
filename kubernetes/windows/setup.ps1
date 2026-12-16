@@ -97,12 +97,16 @@ Write-Host ('Finished Extracting Certificate Generator Package')
 $windowsazuremonitoragent = [System.Environment]::GetEnvironmentVariable("WINDOWS_AMA_URL_NEW", "process")
 if ([string]::IsNullOrEmpty($windowsazuremonitoragent)) {
     Write-Host ('Environment variable WINDOWS_AMA_URL is not set. Using default value')
-    $windowsazuremonitoragent = "https://github.com/microsoft/Docker-Provider/releases/download/windows-ama-bits/genevamonitoringagent.47.14.2.zip"
+    $windowsazuremonitoragent = "https://github.com/microsoft/Docker-Provider/releases/download/windows-ama-bits/genevamonitoringagent.47.15.1.zip"
 }
 Write-Host ('Installing Windows Azure Monitor Agent: ' + $windowsazuremonitoragent)
 try {
     Invoke-WebRequest -Uri $windowsazuremonitoragent -OutFile /installation/windowsazuremonitoragent.zip -ErrorAction Stop
     Expand-Archive -Path /installation/windowsazuremonitoragent.zip -Destination /installation/windowsazuremonitoragent -ErrorAction Stop
+    # AgentTroubleshooter.exe embeds its own .NET runtime, which vulnerability scanners flag; ama-logs never runs it.
+    $troubleshooters = @(Get-ChildItem -LiteralPath '\installation\windowsazuremonitoragent' -Filter AgentTroubleshooter.exe -File -Recurse -ErrorAction Stop)
+    $troubleshooters | Remove-Item -Force -ErrorAction Stop
+    Write-Host ('Removed AgentTroubleshooter.exe files: ' + $troubleshooters.Count)
     # The archive is not NuGet-signed; validate the Microsoft executables we launch without claiming whole-archive authentication.
     foreach ($relativePath in @('MonAgentLauncher.exe', 'MonAgentCore.exe', 'Extensions\AMACoreAgent\AgentLauncher.exe', 'Extensions\AMACoreAgent\AMACoreAgent.exe')) {
         Test-MicrosoftCodeSignature -LiteralPath (Join-Path '\installation\windowsazuremonitoragent\Monitoring\Agent' $relativePath)
