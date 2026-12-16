@@ -16,9 +16,13 @@ RUN powershell -Command "Set-ExecutionPolicy Bypass -Scope Process -Force; iex (
 
 RUN powershell -Command "$ErrorActionPreference = 'Stop'; choco install -y ruby --version 3.3.14.1 --params '/InstallDir:C:\ruby'; if ($LASTEXITCODE -ne 0) { throw 'Ruby installation failed' }"
 RUN choco install -y msys2 --version 20240113.0.0 --params "'/NoPath /NoUpdate /InstallDir:C:\ruby\msys64'"
+# ridk step 2 (MSYS2 system update) refreshes the pinned installer's stale pacman DB;
+# without it step 3 requests package versions that MSYS2 mirrors have pruned (404).
 RUN refreshenv \
-&& ridk install 3 \
+&& ridk install 2 3 \
 && echo gem: --no-document >> C:\ProgramData\gemrc \
+# Keep native gem builds on GNU17 with the updated MSYS2 GCC; mkmf replaces CFLAGS when --with-cflags is set.
+&& set "CONFIGURE_ARGS=--with-cflags='-O3 -fno-fast-math -fstack-protector-strong -std=gnu17 -fpermissive'" \
 # Install fluentd and its dependencies
 && gem install oj -v 3.16.1 \
 && gem install fluentd -v 1.16.3 \

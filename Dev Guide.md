@@ -51,6 +51,10 @@ for rendering coverage with and without namespace filters. On Windows, set
 configs with that binary in bounded `--test` mode, without Kubernetes access or
 running output plugins.
 
+Linux resolves agent-owned structural defaults before strict Telegraf loading.
+The resolver also preserves literal `$AZMON_...` text escaped by the ConfigMap
+parser; ordinary environment references such as `$NODE_IP` still expand.
+
 This stock upgrade is a partial mitigation: node discovery rereads the token file
 on retries after a failed poll, without relying on file modification time. The
 [1.40.0 discovery code](https://github.com/influxdata/telegraf/blob/e9017dc3266369d6fa185e0e130af1d1d4021ce9/plugins/inputs/prometheus/kubernetes.go)

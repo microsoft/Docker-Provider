@@ -501,8 +501,7 @@ if [ -e "/etc/config/settings/schema-version" ] && [ -s "/etc/config/settings/sc
       #take first 10 characters
       config_schema_version="$(echo $config_schema_version | cut -c1-10)"
 
-      export AZMON_AGENT_CFG_SCHEMA_VERSION=$config_schema_version
-      echo "export AZMON_AGENT_CFG_SCHEMA_VERSION=$config_schema_version" >>~/.bashrc
+      setGlobalEnvVar AZMON_AGENT_CFG_SCHEMA_VERSION "$config_schema_version"
       source ~/.bashrc
       echo "AZMON_AGENT_CFG_SCHEMA_VERSION:$AZMON_AGENT_CFG_SCHEMA_VERSION"
 fi
@@ -516,8 +515,7 @@ if [ -e "/etc/config/settings/config-version" ] && [ -s "/etc/config/settings/co
       #take first 10 characters
       config_file_version="$(echo $config_file_version | cut -c1-10)"
 
-      export AZMON_AGENT_CFG_FILE_VERSION=$config_file_version
-      echo "export AZMON_AGENT_CFG_FILE_VERSION=$config_file_version" >>~/.bashrc
+      setGlobalEnvVar AZMON_AGENT_CFG_FILE_VERSION "$config_file_version"
       source ~/.bashrc
       echo "AZMON_AGENT_CFG_FILE_VERSION:$AZMON_AGENT_CFG_FILE_VERSION"
 fi
@@ -533,8 +531,7 @@ if [[ ((! -e "/etc/config/kube.conf") && ("${CONTAINER_TYPE}" == "PrometheusSide
             #take first 10 characters
             osm_config_schema_version="$(echo $osm_config_schema_version | cut -c1-10)"
 
-            export AZMON_OSM_CFG_SCHEMA_VERSION=$osm_config_schema_version
-            echo "export AZMON_OSM_CFG_SCHEMA_VERSION=$osm_config_schema_version" >>~/.bashrc
+            setGlobalEnvVar AZMON_OSM_CFG_SCHEMA_VERSION "$osm_config_schema_version"
             source ~/.bashrc
             echo "AZMON_OSM_CFG_SCHEMA_VERSION:$AZMON_OSM_CFG_SCHEMA_VERSION"
       fi
@@ -950,31 +947,30 @@ else
       fi
 
       if [ ! -z "$podWithValidContainerId" ]; then
-            containerRuntime=$(echo $podWithValidContainerId | jq -r '.status.containerStatuses[0].containerID' | cut -d ':' -f 1)
-            nodeName=$(echo $podWithValidContainerId | jq -r '.spec.nodeName')
+            containerRuntime=$(printf '%s\n' "$podWithValidContainerId" | jq -r '.status.containerStatuses[0].containerID' | cut -d ':' -f 1)
+            nodeName=$(printf '%s\n' "$podWithValidContainerId" | jq -r '.spec.nodeName')
             # convert to lower case so that everywhere else can be used in lowercase
-            containerRuntime=$(echo $containerRuntime | tr "[:upper:]" "[:lower:]")
-            nodeName=$(echo $nodeName | tr "[:upper:]" "[:lower:]")
+            containerRuntime=$(printf '%s' "$containerRuntime" | tr "[:upper:]" "[:lower:]")
+            nodeName=$(printf '%s' "$nodeName" | tr "[:upper:]" "[:lower:]")
             # use default container runtime if obtained runtime value is either empty or null
             if [ -z "$containerRuntime" -o "$containerRuntime" == null ]; then
                   echo "using default container runtime as $CONTAINER_RUNTIME since got containeRuntime as empty or null"
             else
-                  export CONTAINER_RUNTIME=$containerRuntime
+                  export CONTAINER_RUNTIME="$containerRuntime"
             fi
 
             if [ -z "$nodeName" -o "$nodeName" == null ]; then
                   echo "-e error nodeName in /pods API response is empty"
             else
-                  export NODE_NAME=$nodeName
-                  export HOSTNAME=$NODE_NAME
-                  echo "export HOSTNAME="$HOSTNAME >> ~/.bashrc
+                  export NODE_NAME="$nodeName"
+                  setGlobalEnvVar HOSTNAME "$NODE_NAME"
             fi
       else
             echo "-e error either /pods API request failed or no running pods"
       fi
 
-      echo "configured container runtime on kubelet is : "$CONTAINER_RUNTIME
-      echo "export CONTAINER_RUNTIME="$CONTAINER_RUNTIME >>~/.bashrc
+      echo "configured container runtime on kubelet is : $CONTAINER_RUNTIME"
+      setGlobalEnvVar CONTAINER_RUNTIME "$CONTAINER_RUNTIME"
 
       export KUBELET_RUNTIME_OPERATIONS_TOTAL_METRIC="kubelet_runtime_operations_total"
       echo "export KUBELET_RUNTIME_OPERATIONS_TOTAL_METRIC="$KUBELET_RUNTIME_OPERATIONS_TOTAL_METRIC >>~/.bashrc
@@ -999,7 +995,7 @@ else
 
       source ~/.bashrc
 
-      echo $NODE_NAME >/var/opt/microsoft/docker-cimprov/state/containerhostname
+      printf '%s\n' "$NODE_NAME" >/var/opt/microsoft/docker-cimprov/state/containerhostname
       #check if file was written successfully.
       cat /var/opt/microsoft/docker-cimprov/state/containerhostname
 fi
@@ -1213,6 +1209,8 @@ fi
 
 setGlobalEnvVar AZMON_RETINA_FLOW_LOGS_ENABLED "${AZMON_RETINA_FLOW_LOGS_ENABLED}"
 
+ruby tomlparser-prom-customconfig.rb --resolve-defaults
+
 #start fluentd
 if [ "${CONTROLLER_TYPE}" == "ReplicaSet" ] && [ "${GENEVA_LOGS_INTEGRATION_SERVICE_MODE}" != "true" ] && [ "${AZMON_MULTI_TENANCY_LOGS_SERVICE_MODE}" != "true" ]; then
     echo "*** starting fluentd v1 in replicaset"
@@ -1247,7 +1245,7 @@ else
             if [ "${CONTAINER_TYPE}" == "PrometheusSidecar" ] && [ -e "/opt/telegraf-test-prom-side-car.conf" ]; then
                   if [ "${MUTE_PROM_SIDECAR}" != "true" ]; then
                         echo "****************Start Telegraf in Test Mode**************************"
-                        /opt/telegraf config check --non-strict-env-handling --config /opt/telegraf-test-prom-side-car.conf
+                        /opt/telegraf config check --strict-env-handling --config /opt/telegraf-test-prom-side-car.conf
                         if [ $? -eq 0 ]; then
                               mv "/opt/telegraf-test-prom-side-car.conf" "/etc/opt/microsoft/docker-cimprov/telegraf-prom-side-car.conf"
                               echo "Moving test conf file to telegraf side-car conf since test run succeeded"
@@ -1259,7 +1257,7 @@ else
             else
                   if [ -e "/opt/telegraf-test.conf" ]; then
                         echo "****************Start Telegraf in Test Mode**************************"
-                        /opt/telegraf config check --non-strict-env-handling --config /opt/telegraf-test.conf
+                        /opt/telegraf config check --strict-env-handling --config /opt/telegraf-test.conf
                         if [ $? -eq 0 ]; then
                               mv "/opt/telegraf-test.conf" "/etc/opt/microsoft/docker-cimprov/telegraf.conf"
                               echo "Moving test conf file to telegraf daemonset conf since test run succeeded"
@@ -1270,7 +1268,7 @@ else
       else
             if [ -e "/opt/telegraf-test-rs.conf" ]; then
                   echo "****************Start Telegraf in Test Mode**************************"
-                  /opt/telegraf config check --non-strict-env-handling --config /opt/telegraf-test-rs.conf
+                  /opt/telegraf config check --strict-env-handling --config /opt/telegraf-test-rs.conf
                   if [ $? -eq 0 ]; then
                         mv "/opt/telegraf-test-rs.conf" "/etc/opt/microsoft/docker-cimprov/telegraf-rs.conf"
                         echo "Moving test conf file to telegraf replicaset conf since test run succeeded"
@@ -1422,7 +1420,7 @@ elif [ "${MUTE_PROM_SIDECAR}" != "true" ]; then
     elif [ "${CONTROLLER_TYPE}" != "ReplicaSet" ] && [ "${CONTAINER_TYPE}" != "PrometheusSidecar" ] && [ "${LOGS_AND_EVENTS_ONLY}" == "true" ]; then
         echo "not starting telegraf for LOGS_AND_EVENTS_ONLY daemonset"
     else
-        /opt/telegraf --non-strict-env-handling --config $telegrafConfFile &
+        /opt/telegraf --strict-env-handling --config $telegrafConfFile &
     fi
 else
     echo "not starting telegraf (no metrics to scrape since MUTE_PROM_SIDECAR is true)"
