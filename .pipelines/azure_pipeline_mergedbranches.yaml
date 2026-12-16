@@ -21,10 +21,14 @@ variables:
   # new cidev chart repo; the prod release promotes it to the `helmchart/... /ciprod` path.
   chartRepoName: '${{ variables.containerRegistry }}.azurecr.io/public/azuremonitor/containerinsights/preview'
   GOLANG_BASE_IMAGE: 'mcr.microsoft.com/oss/go/microsoft/golang:1.27.4'
+  GOTOOLCHAIN: 'local'
   # QEMU used to emulate linux/arm64 during the multi-arch docker build. Keep this current:
   # older QEMU builds make the emulated gcc segfault at random while compiling ruby native
   # gem extensions. MCR mirror of tonistiigi/binfmt, used to avoid Docker Hub rate limiting.
   QEMU_BINFMT_IMAGE: 'mcr.microsoft.com/mirror/docker/tonistiigi/binfmt:qemu-v9.2.2-52'
+  # The Trivy tag follows MCR rebuilds.
+  ORAS_IMAGE: 'mcr.microsoft.com/oss/v2/oras-project/oras:v1.4.0-3'
+  TRIVY_IMAGE: 'mcr.microsoft.com/oss/v2/aquasecurity/trivy:v0.76.2'
   IS_PR: $[eq(variables['Build.Reason'], 'PullRequest')]
   IS_MAIN_BRANCH: $[eq(variables['Build.SourceBranchName'], 'ci_prod')]
   appRegistrationClientId: $[variables['APP_REGISTRATION_CLIENT_ID']]
@@ -51,6 +55,10 @@ extends:
         name: Azure-Pipelines-CI-Test-EO
         image: ci-1es-managed-windows-2022
         os: windows
+    featureFlags:
+      golang:
+        internalModuleProxy:
+          enabled: true
     customBuildTags:
     - ES365AIMigrationTooling
     stages:
@@ -229,7 +237,7 @@ extends:
               # tonistiigi/binfmt tracks current QEMU releases and is what docker/setup-qemu-action uses.
               # Pulled from the MCR mirror to avoid Docker Hub rate limiting.
               docker run --rm --privileged $(QEMU_BINFMT_IMAGE) --uninstall 'qemu-*' || true
-              docker run --rm --privileged $(QEMU_BINFMT_IMAGE) --install all || exit 1
+              docker run --rm --privileged $(QEMU_BINFMT_IMAGE) --install arm64 || exit 1
               # fail fast (instead of 30+ minutes into the arm64 build) if emulation is not usable.
               # NOTE: this script does not run under 'set -e', so check explicitly.
               docker run --rm --platform linux/arm64 mcr.microsoft.com/azurelinux/base/core:3.0 uname -m || exit 1
@@ -245,18 +253,16 @@ extends:
               docker buildx inspect --bootstrap
               # Push on PR builds too (incl. `/azp run`) so the PR's cidev image can be deployed for testing,
               # matching ama-metrics. Release artifacts and dev-cluster deployment stay gated to ci_prod.
-              docker buildx build --platform $(BUILD_PLATFORMS) --tag ${{ variables.repoImageName }}:$(linuxImagetag) -f kubernetes/linux/Dockerfile.multiarch --metadata-file $(Build.ArtifactStagingDirectory)/linux/metadata.json --build-arg IMAGE_TAG=$(linuxImagetag) --build-arg GOLANG_BASE_IMAGE=$(GOLANG_BASE_IMAGE) --build-arg CI_BASE_IMAGE=$(CI_BASE_IMAGE) --push --provenance=false .
+              docker buildx build --platform $(BUILD_PLATFORMS) --tag ${{ variables.repoImageName }}:$(linuxImagetag) -f kubernetes/linux/Dockerfile.multiarch --metadata-file $(Build.ArtifactStagingDirectory)/linux/metadata.json --build-arg IMAGE_TAG=$(linuxImagetag) --build-arg GOLANG_BASE_IMAGE=$(GOLANG_BASE_IMAGE) --build-arg CI_BASE_IMAGE=$(CI_BASE_IMAGE) --build-arg GOPROXY="${GOPROXY_DOCKER_DEFAULT_NETWORK:?Centralized Go proxy is not configured}" --build-arg GOPRIVATE --push --provenance=false .
               echo "##vso[task.logissue type=warning]Linux image built with tag: ${{ variables.repoImageName }}:$(linuxImagetag)"
               docker pull ${{ variables.repoImageName }}:$(linuxImagetag)
               # Extract the resolved Azure Linux base image version for release notes
               AZURELINUX_VERSION=$(docker run --rm --entrypoint="" ${{ variables.repoImageName }}:$(linuxImagetag) cat /etc/os-release | grep ^VERSION= | cut -d= -f2 | tr -d '"')
               echo "##vso[task.logissue type=warning]Azure Linux base image version: $AZURELINUX_VERSION"
         - bash: |
-            curl -LO "https://github.com/oras-project/oras/releases/download/v1.0.0/oras_1.0.0_linux_amd64.tar.gz"
-            mkdir -p oras-install/
-            tar -zxf oras_1.0.0_*.tar.gz -C oras-install/
-            sudo mv oras-install/oras /usr/local/bin/
-            rm -rf oras_1.0.0_*.tar.gz oras-install/
+            set -euo pipefail
+            bash "$(Build.SourcesDirectory)/scripts/build/linux/install-tool-from-image.sh" oras "$(ORAS_IMAGE)"
+            oras version
             TARGET_ARTIFACT=$(oras manifest fetch ${{ variables.repoImageName }}:$(linuxImagetag) --descriptor)
             cat <<EOF >>$(Build.ArtifactStagingDirectory)/linux/payload.json
             {"targetArtifact":$TARGET_ARTIFACT}
@@ -316,6 +322,42 @@ extends:
           workingDirectory: $(Build.ArtifactStagingDirectory)/linux/
           displayName: "ORAS Push Artifacts in $(Build.ArtifactStagingDirectory)/linux/"
           condition: succeeded()
+        - task: GoTool@0
+          displayName: 'Install Microsoft Go 1.27.4'
+          inputs:
+            version: '1.27.4'
+            goDownloadUrl: 'https://aka.ms/golang/release/latest'
+        - bash: |
+            cd $(System.DefaultWorkingDirectory)/build/linux/
+            ls
+            make
+          displayName: 'Execute Makefile for Linux Build'
+        - task: CodeQL3000Finalize@0
+          condition: eq(variables.IS_MAIN_BRANCH, true)
+        - task: AzureArtifacts.manifest-generator-task.manifest-generator-task.ManifestGeneratorTask@0
+          displayName: 'Generation Task'
+          condition: eq(variables.IS_PR, false)
+          inputs:
+            BuildDropPath: '$(Build.ArtifactStagingDirectory)/linux'
+            DockerImagesToScan: '$(GOLANG_BASE_IMAGE),$(CI_BASE_IMAGE),${{ variables.repoImageName }}:$(linuxImagetag)'
+        - bash: |
+            dockerImagesToScan='$(GOLANG_BASE_IMAGE),$(CI_BASE_IMAGE),${{ variables.repoImageName }}:$(linuxImagetag)'
+            echo "Docker images to scan: $dockerImagesToScan"
+            echo "##vso[task.setvariable variable=dockerImagesToScan]$dockerImagesToScan"
+          displayName: 'Set Docker images to scan'
+      # Keep the scanner DB outside the artifact-producing job.
+      - job: trivy_scan
+        dependsOn: build_linux
+        templateContext:
+          type: validationJob
+        steps:
+        - checkout: self
+        - task: DownloadPipelineArtifact@2
+          displayName: "Download linux-drop"
+          inputs:
+            buildType: current
+            artifactName: linux-drop
+            targetPath: $(Pipeline.Workspace)/linux-drop
         - task: AzureCLI@2
           displayName: "Vulnerability Scan with Trivy"
           inputs:
@@ -323,7 +365,13 @@ extends:
             scriptType: bash
             scriptLocation: inlineScript
             inlineScript: |
-              curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+              az account set -s ${{ variables.subscription }} || exit 1
+              az acr login -n ${{ variables.containerRegistry }} || exit 1
+              # scan the exact digest build_linux pushed, not the mutable tag
+              IMAGE_DIGEST=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["containerimage.digest"])' "$(Pipeline.Workspace)/linux-drop/linux/metadata.json") || exit 1
+              SCAN_REF="${{ variables.repoImageName }}@$IMAGE_DIGEST"
+              echo "Scanning $SCAN_REF"
+              bash "$(Build.SourcesDirectory)/scripts/build/linux/install-tool-from-image.sh" trivy --pull always "$(TRIVY_IMAGE)" || exit 1
               PRIMARY_TRIVY_DB_REPOSITORY="ghcr.io/aquasecurity/trivy-db"
               SECONDARY_TRIVY_DB_REPOSITORY="public.ecr.aws/aquasecurity/trivy-db"
               PRIMARY_TRIVY_JAVA_DB_REPOSITORY="ghcr.io/aquasecurity/trivy-java-db"
@@ -333,7 +381,7 @@ extends:
               export TRIVY_JAVA_DB_REPOSITORY=$PRIMARY_TRIVY_JAVA_DB_REPOSITORY
               # Function to run Trivy scan and handle output
               run_trivy_scan() {
-                  trivy image --exit-code 0 --ignore-unfixed --no-progress --severity HIGH,CRITICAL,MEDIUM "${{ variables.repoImageName }}:$(linuxImagetag)" > trivy_output.log 2>&1
+                  trivy image --exit-code 0 --ignore-unfixed --no-progress --severity HIGH,CRITICAL,MEDIUM "$SCAN_REF" > trivy_output.log 2>&1
                   return $?
               }
               # Attempt scan up to 5 times with repository fallback
@@ -364,27 +412,6 @@ extends:
                   echo "Error: Trivy scan failed after 5 retries."
                   exit 1
               fi
-        - task: GoTool@0
-          inputs:
-            version: '1.23.8'
-        - bash: |
-            cd $(System.DefaultWorkingDirectory)/build/linux/
-            ls
-            make
-          displayName: 'Execute Makefile for Linux Build'
-        - task: CodeQL3000Finalize@0
-          condition: eq(variables.IS_MAIN_BRANCH, true)
-        - task: AzureArtifacts.manifest-generator-task.manifest-generator-task.ManifestGeneratorTask@0
-          displayName: 'Generation Task'
-          condition: eq(variables.IS_PR, false)
-          inputs:
-            BuildDropPath: '$(Build.ArtifactStagingDirectory)/linux'
-            DockerImagesToScan: '$(GOLANG_BASE_IMAGE),$(CI_BASE_IMAGE),${{ variables.repoImageName }}:$(linuxImagetag)'
-        - bash: |
-            dockerImagesToScan='$(GOLANG_BASE_IMAGE),$(CI_BASE_IMAGE),${{ variables.repoImageName }}:$(linuxImagetag)'
-            echo "Docker images to scan: $dockerImagesToScan"
-            echo "##vso[task.setvariable variable=dockerImagesToScan]$dockerImagesToScan"
-          displayName: 'Set Docker images to scan'
       - job: build_windows_2019
         pool:
           name: Azure-Pipelines-CI-Test-EO
@@ -400,11 +427,24 @@ extends:
           Codeql.BuildIdentifier: 'windowsbuild'
           windowsAMAUrl: $[ dependencies.common.outputs['setup.windowsAMAUrl'] ]
         steps:
+        - task: GoTool@0
+          displayName: 'Install Microsoft Go 1.27.4'
+          inputs:
+            version: '1.27.4'
+            goDownloadUrl: 'https://aka.ms/golang/release/latest'
         - task: PowerShell@2
           inputs:
             targetType: 'filePath'
             filePath: $(System.DefaultWorkingDirectory)/scripts/build/windows/install-build-pre-requisites.ps1
+            arguments: '-UsePreinstalledDocker'
           displayName: 'install prereqs'
+        - task: UseRubyVersion@0
+          displayName: 'Use preinstalled Ruby 3.3'
+          inputs:
+            versionSpec: '3.3'
+            addToPath: true
+        - script: ridk install 2 3
+          displayName: 'Install MSYS2 UCRT toolchain for native gems'
         - task: CodeQL3000Init@0
           condition: eq(variables.IS_MAIN_BRANCH, true)
         - task: NuGetAuthenticate@1
@@ -467,7 +507,7 @@ extends:
               echo "Extract fluent-bit"
               docker cp signingContainer:C:\opt\fluent-bit .
               echo "Extract Ruby"
-              docker cp signingContainer:C:\ruby31 .
+              docker cp signingContainer:C:\ruby33 .
               echo "Extract telegraf"
               docker cp signingContainer:C:\opt\telegraf\telegraf.exe .
               echo "Extract out oms"
@@ -591,7 +631,7 @@ extends:
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/BouncyCastle.Crypto.dll pushContainer:C:\opt\amalogswindows\certgenerator\BouncyCastle.Crypto.dll
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/Newtonsoft.Json.dll pushContainer:C:\opt\amalogswindows\certgenerator\Newtonsoft.Json.dll
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/fluent-bit/. pushContainer:C:\opt\fluent-bit/
-              docker cp $(Build.ArtifactStagingDirectory)/ossSigning/ruby31/. pushContainer:C:\ruby31/
+              docker cp $(Build.ArtifactStagingDirectory)/ossSigning/ruby33/. pushContainer:C:\ruby33/
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/telegraf.exe pushContainer:C:\opt\telegraf\telegraf.exe
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/out_oms.so pushContainer:C:\opt\amalogswindows\out_oms.so
               docker commit pushContainer ${{ variables.repoImageName }}:$(windowsImageTag)-$(windows2019BaseImageVersion)
@@ -618,11 +658,24 @@ extends:
           Codeql.SkipTaskAutoInjection: true
           windowsAMAUrl: $[ dependencies.common.outputs['setup.windowsAMAUrl'] ]
         steps:
+        - task: GoTool@0
+          displayName: 'Install Microsoft Go 1.27.4'
+          inputs:
+            version: '1.27.4'
+            goDownloadUrl: 'https://aka.ms/golang/release/latest'
         - task: PowerShell@2
           inputs:
             targetType: 'filePath'
             filePath: $(System.DefaultWorkingDirectory)/scripts/build/windows/install-build-pre-requisites.ps1
+            arguments: '-UsePreinstalledDocker'
           displayName: 'install prereqs'
+        - task: UseRubyVersion@0
+          displayName: 'Use preinstalled Ruby 3.3'
+          inputs:
+            versionSpec: '3.3'
+            addToPath: true
+        - script: ridk install 2 3
+          displayName: 'Install MSYS2 UCRT toolchain for native gems'
         - task: CodeQL3000Init@0
           condition: eq(variables.IS_MAIN_BRANCH, true)
         - task: NuGetAuthenticate@1
@@ -674,7 +727,7 @@ extends:
               echo "Extract fluent-bit"
               docker cp signingContainer:C:\opt\fluent-bit .
               echo "Extract Ruby"
-              docker cp signingContainer:C:\ruby31 .
+              docker cp signingContainer:C:\ruby33 .
               echo "Extract telegraf"
               docker cp signingContainer:C:\opt\telegraf\telegraf.exe .
               echo "Extract out oms"
@@ -798,7 +851,7 @@ extends:
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/BouncyCastle.Crypto.dll pushContainer:C:\opt\amalogswindows\certgenerator\BouncyCastle.Crypto.dll
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/Newtonsoft.Json.dll pushContainer:C:\opt\amalogswindows\certgenerator\Newtonsoft.Json.dll
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/fluent-bit/. pushContainer:C:\opt\fluent-bit/
-              docker cp $(Build.ArtifactStagingDirectory)/ossSigning/ruby31/. pushContainer:C:\ruby31/
+              docker cp $(Build.ArtifactStagingDirectory)/ossSigning/ruby33/. pushContainer:C:\ruby33/
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/telegraf.exe pushContainer:C:\opt\telegraf\telegraf.exe
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/out_oms.so pushContainer:C:\opt\amalogswindows\out_oms.so
               docker commit pushContainer ${{ variables.repoImageName }}:$(windowsImageTag)-$(windows2022BaseImageVersion)
@@ -861,23 +914,44 @@ extends:
           inputs:
             BuildDropPath: '$(Build.ArtifactStagingDirectory)/windows'
             DockerImagesToScan: 'mcr.microsoft.com/windows/servercore:ltsc2019,mcr.microsoft.com/windows/servercore:ltsc2022,${{ variables.repoImageName }}:$(windowsImageTag)'
-        - powershell: |
-            curl.exe -sLO  "https://github.com/oras-project/oras/releases/download/v1.0.0/oras_1.0.0_windows_amd64.zip"
-            $currentDirectory = Get-Location
-            Expand-Archive -Path $currentDirectory\oras_1.0.0_windows_amd64.zip -DestinationPath . -Force
-            New-Item -ItemType Directory -Force -Path $env:USERPROFILE\bin
-            Copy-Item -Path $currentDirectory\oras.exe -Destination "$env:USERPROFILE\bin\"
-            $env:PATH = "$env:USERPROFILE\bin;$env:PATH"
-            $output = oras manifest fetch ${{ variables.repoImageName }}:$(windowsImageTag) --descriptor
-            $outputObject = $output | ConvertFrom-Json
-            $payload = @{
-                targetArtifact = $outputObject
-            } | ConvertTo-Json -Depth 2
-            $utf8NoBomEncoding = New-Object System.Text.UTF8Encoding $false
-            [System.IO.File]::WriteAllLines("$(Build.ArtifactStagingDirectory)/windows/payload.json", $payload, $utf8NoBomEncoding)
-            Get-Content "$(Build.ArtifactStagingDirectory)/windows/payload.json"
-          workingDirectory: $(Build.ArtifactStagingDirectory)/windows
-          displayName: "Install oras and build the payload json file"
+        - task: AntiMalware@4
+          displayName: 'Run MpCmdRun.exe'
+          inputs:
+            InputType: Basic
+            ScanType: CustomScan
+            FileDirPath: '$(Build.ArtifactStagingDirectory)'
+            DisableRemediation: false
+            AcceptableOutdatedSignatureInHours: 72
+
+      - job: sign_windows_image
+        displayName: "Sign and annotate Windows image"
+        dependsOn:
+        - common
+        - build_windows_multi_arc
+        pool:
+          name: Azure-Pipelines-CI-Test-EO
+          image: ci-1es-managed-ubuntu-2204
+          os: linux
+        variables:
+          windowsImageTag: $[ dependencies.common.outputs['setup.windowsImageTag'] ]
+        steps:
+        - checkout: self
+        - task: AzureCLI@2
+          displayName: "Log in to ACR and create Windows signing payload"
+          inputs:
+            azureSubscription: ${{ variables.armServiceConnectionName }}
+            scriptType: bash
+            scriptLocation: inlineScript
+            inlineScript: |
+              set -euo pipefail
+              az account set -s ${{ variables.subscription }}
+              az acr login -n ${{ variables.containerRegistry }}
+              mkdir -p "$(Build.ArtifactStagingDirectory)/windows"
+              bash "$(Build.SourcesDirectory)/scripts/build/linux/install-tool-from-image.sh" oras "$(ORAS_IMAGE)"
+              oras version
+              TARGET_ARTIFACT=$(oras manifest fetch ${{ variables.repoImageName }}:$(windowsImageTag) --descriptor)
+              printf '{"targetArtifact":%s}\n' "$TARGET_ARTIFACT" > "$(Build.ArtifactStagingDirectory)/windows/payload.json"
+              cat "$(Build.ArtifactStagingDirectory)/windows/payload.json"
           condition: succeeded()
         - task: EsrpCodeSigning@6
           condition: succeeded()
@@ -913,26 +987,23 @@ extends:
             MaxRetryAttempts: '5'
             PendingAnalysisWaitTimeoutMinutes: '5'
           displayName: 'Esrp Image Signing for windows image'
-        - powershell: |
-            $env:PATH = "$env:USERPROFILE\bin;$env:PATH"
-            oras attach ${{ variables.repoImageName }}:$(windowsImageTag) --artifact-type application/vnd.cncf.notary.signature ./payload.json:application/cose -a io.cncf.notary.x509chain.thumbprint#S256=[\"49D6CD5DB42623144D6990AA1669CE5D97F1F3D7\"]
+        - bash: |
+            set -euo pipefail
+            oras attach ${{ variables.repoImageName }}:$(windowsImageTag) \
+              --artifact-type 'application/vnd.cncf.notary.signature' \
+              ./payload.json:application/cose \
+              -a 'io.cncf.notary.x509chain.thumbprint#S256=["49D6CD5DB42623144D6990AA1669CE5D97F1F3D7"]'
           workingDirectory: $(Build.ArtifactStagingDirectory)/windows
-          displayName: "Run oras attach"
+          displayName: "Attach Windows image signature"
           condition: succeeded()
-        - powershell: |
-            $env:PATH = "$env:USERPROFILE\bin;$env:PATH"
-            oras attach ${{ variables.repoImageName }}:$(windowsImageTag) --artifact-type 'application/vnd.microsoft.artifact.lifecycle' --annotation "vnd.microsoft.artifact.lifecycle.end-of-life.date=$(powershell -Command "(Get-Date).AddHours(-1).ToString('yyyy-MM-ddTHH:mm:ssZ')")"
+        - bash: |
+            set -euo pipefail
+            oras attach ${{ variables.repoImageName }}:$(windowsImageTag) \
+              --artifact-type 'application/vnd.microsoft.artifact.lifecycle' \
+              --annotation "vnd.microsoft.artifact.lifecycle.end-of-life.date=$(date -u -d '-1 hour' +'%Y-%m-%dT%H:%M:%SZ')"
           workingDirectory: $(Build.ArtifactStagingDirectory)/windows
-          displayName: "Run oras attach"
+          displayName: "Attach Windows image lifecycle annotation"
           condition: succeeded()
-        - task: AntiMalware@4
-          displayName: 'Run MpCmdRun.exe'
-          inputs:
-            InputType: Basic
-            ScanType: CustomScan
-            FileDirPath: '$(Build.ArtifactStagingDirectory)'
-            DisableRemediation: false
-            AcceptableOutdatedSignatureInHours: 72
 
       - job: helm_chart
         displayName: "Package and Publish Helm Chart"

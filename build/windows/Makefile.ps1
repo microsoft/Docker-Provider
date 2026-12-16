@@ -155,6 +155,13 @@ if ($isCDPxEnvironment) {
     [System.Environment]::SetEnvironmentVariable("GOBIN", "", [System.EnvironmentVariableTarget]::PROCESS)
   }
 
+  if ($env:TF_BUILD -eq "True") {
+    if ([string]::IsNullOrWhiteSpace($env:GOPROXY_DOCKER_DEFAULT_NETWORK)) {
+      throw "The 1ES centralized Go proxy is unavailable; refusing to download Go modules from the public default proxy."
+    }
+    $env:GOPROXY = $env:GOPROXY_DOCKER_DEFAULT_NETWORK
+  }
+
   Write-Host("getting latest go modules ...")
   go  get
   Write-Host("successfully got latest go modules") -ForegroundColor Green
@@ -165,16 +172,16 @@ if ($isCDPxEnvironment) {
   Set-Location -Path $inputdir
 
   Write-Host("Installing the cmetrics-go package")
-  git clone https://github.com/calyptia/cmetrics-go.git
-  Set-Location -Path $inputdir\cmetrics-go
-  git checkout v0.1.7
-  cp $inputdir\cmetrics_windows.go .
-
-  Set-Location -Path $inputdir
-  # Append a string to go.mod file
-  $goModFile = Get-Content -Path $inputdir\go.mod
-  $goModFile += "replace github.com/calyptia/cmetrics-go => ./cmetrics-go"
-  $goModFile | Set-Content -Path $inputdir\go.mod
+  $moduleInfo = go mod download -json github.com/calyptia/cmetrics-go@v0.1.9 | ConvertFrom-Json
+  if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($moduleInfo.Dir)) {
+    throw "Failed to download github.com/calyptia/cmetrics-go@v0.1.9 through GOPROXY."
+  }
+  $cmetricsGoPath = Join-Path -Path $inputdir -ChildPath "cmetrics-go"
+  New-Item -Path $cmetricsGoPath -ItemType Directory -Force -ErrorAction Stop | Out-Null
+  Get-ChildItem -LiteralPath $moduleInfo.Dir -Force | Copy-Item -Destination $cmetricsGoPath -Recurse -Force -ErrorAction Stop
+  Copy-Item -Path $inputdir\cmetrics_windows.go -Destination $cmetricsGoPath -Force -ErrorAction Stop
+  go mod edit -replace 'github.com/calyptia/cmetrics-go=./cmetrics-go'
+  if ($LASTEXITCODE -ne 0) { throw 'Failed to configure the local cmetrics-go module.' }
 
   cat $inputdir\go.mod
 
@@ -235,5 +242,14 @@ Write-Host("copying ruby source files from :" + $rubyplugindir + "  to  :" + $pu
 Copy-Item -Path $rubyplugindir -Destination $publishdir -Recurse -Force
 Get-ChildItem $Path | Where{$_.Name -Match ".*_test\.rb"} | Remove-Item
 Write-Host("successfully copied ruby source files from :" + $rubyplugindir + "  to  :" + $publishdir + " ") -ForegroundColor Green
+
+$rubyruntimedir = Join-Path -Path $publishdir -ChildPath "rubyruntime"
+if ($IsWindows -eq $false) {
+    # $IsWindows is undefined (Windows) on Windows PowerShell 5.1.
+    Write-Warning "Skipping Ruby staging on non-Windows; run build\windows\stage-ruby.ps1 -Destination $rubyruntimedir on Windows before docker build."
+} else {
+    # Throws (failing the build) if the Ruby on PATH is not 3.3 x64-mingw-ucrt or a gem fails to install.
+    & (Join-Path -Path $builddir -ChildPath "windows\stage-ruby.ps1") -Destination $rubyruntimedir
+}
 
 Set-Location $currentdir

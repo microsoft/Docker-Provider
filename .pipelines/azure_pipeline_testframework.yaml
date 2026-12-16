@@ -7,6 +7,9 @@
 trigger: none
 pr: none
 
+variables:
+  HELM_IMAGE: 'mcr.microsoft.com/oss/v2/helm/helm:v3.15.2'
+
 stages:
 - stage: TestKube
   jobs:
@@ -41,7 +44,7 @@ stages:
         fi
         if ! command -v helm >/dev/null 2>&1; then
           echo "Helm not found. Installing Helm 3"
-          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          bash "$(Build.SourcesDirectory)/scripts/build/linux/install-tool-from-image.sh" helm "$(HELM_IMAGE)"
         else
           echo "Helm already installed: $(helm version --short || true)"
         fi
@@ -92,7 +95,7 @@ stages:
         fi
         if ! command -v helm >/dev/null 2>&1; then
           echo "Helm not found. Installing Helm 3"
-          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          bash "$(Build.SourcesDirectory)/scripts/build/linux/install-tool-from-image.sh" helm "$(HELM_IMAGE)"
         else
           echo "Helm already installed: $(helm version --short || true)"
         fi
@@ -194,7 +197,7 @@ stages:
         fi
         if ! command -v helm >/dev/null 2>&1; then
           echo "Helm not found. Installing Helm 3"
-          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          bash "$(Build.SourcesDirectory)/scripts/build/linux/install-tool-from-image.sh" helm "$(HELM_IMAGE)"
         else
           echo "Helm already installed: $(helm version --short || true)"
         fi
@@ -245,7 +248,7 @@ stages:
         fi
         if ! command -v helm >/dev/null 2>&1; then
           echo "Helm not found. Installing Helm 3"
-          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          bash "$(Build.SourcesDirectory)/scripts/build/linux/install-tool-from-image.sh" helm "$(HELM_IMAGE)"
         else
           echo "Helm already installed: $(helm version --short || true)"
         fi
@@ -296,7 +299,7 @@ stages:
         fi
         if ! command -v helm >/dev/null 2>&1; then
           echo "Helm not found. Installing Helm 3"
-          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          bash "$(Build.SourcesDirectory)/scripts/build/linux/install-tool-from-image.sh" helm "$(HELM_IMAGE)"
         else
           echo "Helm already installed: $(helm version --short || true)"
         fi
@@ -347,7 +350,7 @@ stages:
         fi
         if ! command -v helm >/dev/null 2>&1; then
           echo "Helm not found. Installing Helm 3"
-          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          bash "$(Build.SourcesDirectory)/scripts/build/linux/install-tool-from-image.sh" helm "$(HELM_IMAGE)"
         else
           echo "Helm already installed: $(helm version --short || true)"
         fi

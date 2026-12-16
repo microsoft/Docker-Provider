@@ -1,35 +1,6 @@
-function Install-Go {
-    $tempDir =  $env:TEMP
-    if ($false -eq (Test-Path -Path $tempDir)) {
-        Write-Host("Invalid TEMP dir PATH : " + $tempDir + " ") -ForegroundColor Red
-        exit 1
-    }
-
-    $tempGo = Join-Path -Path $tempDir -ChildPath "gotemp"
-    Write-Host("creating gotemp dir : " + $tempGo + " ")
-    New-Item -Path $tempGo -ItemType "directory" -Force -ErrorAction Stop
-    if ($false -eq (Test-Path -Path $tempGo)) {
-        Write-Host("Invalid tempGo : " + $tempGo + " ") -ForegroundColor Red
-        exit 1
-    }
-
-   $url = "https://go.dev/dl/go1.23.8.windows-amd64.msi"
-   $output = Join-Path -Path $tempGo -ChildPath "go1.23.8.windows-amd64.msi"
-   Write-Host("downloading go msi into directory path : " + $output + "  ...")
-   Invoke-WebRequest -Uri $url -OutFile $output -ErrorAction Stop
-   Write-Host("downloading of go msi into directory path : " + $output + "  completed")
-
-   # install go lang
-   Write-Host("installing go ...")
-   Start-Process msiexec.exe -Wait -ArgumentList '/I ', $output, '/quiet'
-   Write-Host("installing go completed")
-
-   Write-Host "updating PATH variable"
-   $GoPath = Join-Path -Path $env:SYSTEMDRIVE -ChildPath "GO"
-   $path = $env:PATH + ";=" + $GoPath
-   [System.Environment]::SetEnvironmentVariable("PATH", $path, "PROCESS")
-   [System.Environment]::SetEnvironmentVariable("PATH", $path, "USER")
-}
+param(
+    [switch]$UsePreinstalledDocker
+)
 
 function Build-Dependencies {
     $tempDir =  $env:TEMP
@@ -142,9 +113,6 @@ function Install-Docker() {
 }
 
 function Install-cmetrics() {
-    #Install flex and bison
-    choco install -y winflexbison3
-
     $destinationPath = Join-Path -Path $env:SYSTEMDRIVE -ChildPath "cmetrics"
     New-Item -Path $destinationPath -ItemType "directory" -Force -ErrorAction Stop
     #Clone cmetrics repo and install cmetrics and all its dependencies
@@ -154,7 +122,8 @@ function Install-cmetrics() {
 	git submodule sync
 	git -c protocol.version=2 submodule update --init --force --depth=1
 	git submodule foreach git config --local gc.auto 0
-	cmake --fresh -G "MinGW Makefiles" -DCMAKE_C_FLAGS="-Wno-error=implicit-function-declaration" -DCMAKE_INSTALL_PREFIX="$destinationPath" .
+	# The Prometheus text decoder is the only flex/bison user and cmetrics-go never calls it.
+	cmake --fresh -G "MinGW Makefiles" -DCMT_ENABLE_PROMETHEUS_DECODER=Off -DCMAKE_C_FLAGS="-Wno-error=implicit-function-declaration" -DCMAKE_INSTALL_PREFIX="$destinationPath" .
 	make
 	make install
 }
@@ -163,16 +132,23 @@ function Install-cmetrics() {
 # https://stackoverflow.com/questions/28682642/powershell-why-is-using-invoke-webrequest-much-slower-than-a-browser-download
 $ProgressPreference = 'SilentlyContinue'
 
-Write-Host "Install GO 1.23.8 version"
-Install-Go
 Write-Host "Install Build dependencies"
 Build-Dependencies
 
 Write-Host "Install .NET SDK pinned by CertificateGenerator global.json"
 Install-DotNetCoreSDK
 
-Write-Host "Install Docker"
-Install-Docker
+if ($UsePreinstalledDocker) {
+    # 1ES managed agents ship Docker; fail rather than download Docker Desktop if it is missing.
+    docker version
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Preinstalled Docker not found or not running on this agent" -ForegroundColor Red
+        exit 1
+    }
+} else {
+    Write-Host "Install Docker"
+    Install-Docker
+}
 
 Write-Host "Install cmetrics library"
 Install-cmetrics
