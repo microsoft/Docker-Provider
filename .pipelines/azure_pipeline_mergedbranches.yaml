@@ -467,7 +467,7 @@ extends:
               echo "Extract fluent-bit"
               docker cp signingContainer:C:\opt\fluent-bit .
               echo "Extract Ruby"
-              docker cp signingContainer:C:\ruby31 .
+              docker cp signingContainer:C:\ruby33 .
               echo "Extract telegraf"
               docker cp signingContainer:C:\opt\telegraf\telegraf.exe .
               echo "Extract out oms"
@@ -591,7 +591,7 @@ extends:
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/BouncyCastle.Crypto.dll pushContainer:C:\opt\amalogswindows\certgenerator\BouncyCastle.Crypto.dll
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/Newtonsoft.Json.dll pushContainer:C:\opt\amalogswindows\certgenerator\Newtonsoft.Json.dll
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/fluent-bit/. pushContainer:C:\opt\fluent-bit/
-              docker cp $(Build.ArtifactStagingDirectory)/ossSigning/ruby31/. pushContainer:C:\ruby31/
+              docker cp $(Build.ArtifactStagingDirectory)/ossSigning/ruby33/. pushContainer:C:\ruby33/
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/telegraf.exe pushContainer:C:\opt\telegraf\telegraf.exe
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/out_oms.so pushContainer:C:\opt\amalogswindows\out_oms.so
               docker commit pushContainer ${{ variables.repoImageName }}:$(windowsImageTag)-$(windows2019BaseImageVersion)
@@ -674,7 +674,7 @@ extends:
               echo "Extract fluent-bit"
               docker cp signingContainer:C:\opt\fluent-bit .
               echo "Extract Ruby"
-              docker cp signingContainer:C:\ruby31 .
+              docker cp signingContainer:C:\ruby33 .
               echo "Extract telegraf"
               docker cp signingContainer:C:\opt\telegraf\telegraf.exe .
               echo "Extract out oms"
@@ -798,7 +798,7 @@ extends:
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/BouncyCastle.Crypto.dll pushContainer:C:\opt\amalogswindows\certgenerator\BouncyCastle.Crypto.dll
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/Newtonsoft.Json.dll pushContainer:C:\opt\amalogswindows\certgenerator\Newtonsoft.Json.dll
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/fluent-bit/. pushContainer:C:\opt\fluent-bit/
-              docker cp $(Build.ArtifactStagingDirectory)/ossSigning/ruby31/. pushContainer:C:\ruby31/
+              docker cp $(Build.ArtifactStagingDirectory)/ossSigning/ruby33/. pushContainer:C:\ruby33/
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/telegraf.exe pushContainer:C:\opt\telegraf\telegraf.exe
               docker cp $(Build.ArtifactStagingDirectory)/ossSigning/out_oms.so pushContainer:C:\opt\amalogswindows\out_oms.so
               docker commit pushContainer ${{ variables.repoImageName }}:$(windowsImageTag)-$(windows2022BaseImageVersion)
