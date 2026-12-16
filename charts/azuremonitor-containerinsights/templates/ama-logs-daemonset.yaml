@@ -425,6 +425,7 @@ spec:
               containerPort: {{ $.Values.amalogs.syslog.syslogPort }}
               hostPort: {{ $.Values.amalogs.syslog.syslogPort }}
               protocol: TCP
+              hostIP: 127.0.0.1
           {{- end }}
 {{- else }}
           {{- if eq ($.Values.OmsAgent.shouldMountSyslogHostPort | default false) true }}
@@ -432,6 +433,7 @@ spec:
               containerPort: 28330
               hostPort: {{ $.Values.OmsAgent.syslogHostPort | default 28330 }}
               protocol: TCP
+              hostIP: 127.0.0.1
           {{- end }}
           {{- if eq ($.Values.AppmonitoringAgent.isOpenTelemetryLogsEnabled | default false) true }}
             - name: otlp-logs
