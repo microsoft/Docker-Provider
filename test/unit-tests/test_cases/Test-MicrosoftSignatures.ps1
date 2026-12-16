@@ -38,20 +38,20 @@ $statements = @($agentTry.Body.Statements | Where-Object { $_.Extent.StartOffset
     function Expand-Archive($Path, $Destination, $ErrorAction) {
         Record-Operation 'extract' $ErrorAction
     }
-    function Get-ChildItem($LiteralPath, $Filter, [switch]$File, [switch]$Recurse, $ErrorAction) {
+    function Get-ChildItem($LiteralPath, $Filter, [switch]$Directory, [switch]$Recurse, $ErrorAction) {
         Record-Operation 'find-troubleshooter' $ErrorAction
         Assert-Equals '\installation\windowsazuremonitoragent' $LiteralPath 'search only the extracted agent package' | Out-Null
-        Assert-Equals 'AgentTroubleshooter.exe' $Filter 'remove only the troubleshooting executable' | Out-Null
-        Assert-Equals 'True' ([string]($File -and $Recurse)) 'include nested files' | Out-Null
-        if ($script:hasTroubleshooter) { 'AgentTroubleshooter.exe' }
+        Assert-Equals 'Troubleshooter' $Filter 'remove only the agent Troubleshooter folder' | Out-Null
+        Assert-Equals 'True' ([string]($Directory -and $Recurse)) 'find nested folders' | Out-Null
+        if ($script:hasTroubleshooter) { 'Monitoring\Agent\Troubleshooter' }
     }
     function Remove-Item {
         [CmdletBinding()]
-        param([Parameter(ValueFromPipeline = $true)][string]$Path, [switch]$Force)
+        param([Parameter(ValueFromPipeline = $true)][string]$Path, [switch]$Recurse, [switch]$Force)
         process {
             Record-Operation 'remove-troubleshooter' $PSBoundParameters.ErrorAction
-            Assert-Equals 'AgentTroubleshooter.exe' $Path 'remove the discovered troubleshooting executable' | Out-Null
-            Assert-Equals 'True' ([string]$Force) 'remove read-only package files' | Out-Null
+            Assert-Equals 'Monitoring\Agent\Troubleshooter' $Path 'remove the discovered Troubleshooter folder' | Out-Null
+            Assert-Equals 'True' ([string]($Recurse -and $Force)) 'remove the folder with its read-only files' | Out-Null
         }
     }
     function Move-Item($Path, $Destination, $ErrorAction) {

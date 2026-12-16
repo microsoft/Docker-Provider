@@ -103,10 +103,10 @@ Write-Host ('Installing Windows Azure Monitor Agent: ' + $windowsazuremonitorage
 try {
     Invoke-WebRequest -Uri $windowsazuremonitoragent -OutFile /installation/windowsazuremonitoragent.zip -ErrorAction Stop
     Expand-Archive -Path /installation/windowsazuremonitoragent.zip -Destination /installation/windowsazuremonitoragent -ErrorAction Stop
-    # AgentTroubleshooter.exe embeds its own .NET runtime, which vulnerability scanners flag; ama-logs never runs it.
-    $troubleshooters = @(Get-ChildItem -LiteralPath '\installation\windowsazuremonitoragent' -Filter AgentTroubleshooter.exe -File -Recurse -ErrorAction Stop)
-    $troubleshooters | Remove-Item -Force -ErrorAction Stop
-    Write-Host ('Removed AgentTroubleshooter.exe files: ' + $troubleshooters.Count)
+    # The Troubleshooter folder's AgentTroubleshooter.exe embeds its own .NET runtime, which vulnerability scanners flag; ama-logs never runs it.
+    $troubleshooterFolders = @(Get-ChildItem -LiteralPath '\installation\windowsazuremonitoragent' -Filter Troubleshooter -Directory -Recurse -ErrorAction Stop)
+    $troubleshooterFolders | Remove-Item -Recurse -Force -ErrorAction Stop
+    Write-Host ('Removed Troubleshooter folders: ' + $troubleshooterFolders.Count)
     # The archive is not NuGet-signed; validate the Microsoft executables we launch without claiming whole-archive authentication.
     foreach ($relativePath in @('MonAgentLauncher.exe', 'MonAgentCore.exe', 'Extensions\AMACoreAgent\AgentLauncher.exe', 'Extensions\AMACoreAgent\AMACoreAgent.exe')) {
         Test-MicrosoftCodeSignature -LiteralPath (Join-Path '\installation\windowsazuremonitoragent\Monitoring\Agent' $relativePath)
