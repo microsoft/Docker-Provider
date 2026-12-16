@@ -7,7 +7,7 @@ metadata:
    release: {{ .Release.Name }}
 spec:
 {{- if not .Values.autoscaling.enabled }}
-  replicas: {{ .Values.replicaCount }}
+  replicas: {{ include "amalogs.int" .Values.replicaCount }}
 {{- end }}
   selector:
     matchLabels:
@@ -17,13 +17,13 @@ spec:
   template:
     metadata:
      annotations:
-       agentVersion: {{ .Values.image.agentVersion }}
+       agentVersion: {{ .Values.image.agentVersion | quote }}
      labels:
        rsName: "ama-logs-geneva"
        {{- if eq (.Values.genevaLogsConfig.authidType | lower) "authworkloadidentity" }}
        azure.workload.identity/use: "true"
        {{- else }}
-       aadpodidbinding: {{ .Values.genevaLogsConfig.aadpodidbinding }}
+       aadpodidbinding: {{ .Values.genevaLogsConfig.aadpodidbinding | quote }}
        {{- end }}
     spec:
      {{- with .Values.affinity }}
@@ -35,8 +35,8 @@ spec:
      {{- end }}
      containers:
        - name: ama-logs-geneva
-         image: {{ printf "%s:%s" .Values.image.repository .Values.image.tag }}
-         imagePullPolicy: {{ .Values.image.pullPolicy }}
+         image: {{ include "amalogs.imageRef" (list .Values.image.repository .Values.image.tag) }}
+         imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
          resources:
           {{- toYaml .Values.resources | nindent 12 }}
          env:

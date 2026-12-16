@@ -4,7 +4,7 @@
 apiVersion: clusterconfig.azure.com/v1beta1
 kind: AzureExtensionIdentity
 metadata:
-  name: {{ .Values.Azure.Extension.Name }}
+  name: {{ .Values.Azure.Extension.Name | quote }}
   namespace: azure-arc
 spec:
   serviceAccounts:
@@ -35,6 +35,6 @@ spec:
   audience: https://monitor.azure.com/
   {{- end }}
   {{- if not (empty .Values.Azure.Extension.Name) }}
-  resourceId: {{ .Values.Azure.Extension.Name }}
+  resourceId: {{ .Values.Azure.Extension.Name | quote }}
   {{- end }}
 {{- end }}

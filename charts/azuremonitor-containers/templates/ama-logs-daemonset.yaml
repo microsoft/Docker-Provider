@@ -21,8 +21,8 @@ spec:
    labels:
     dsName: "ama-logs-ds"
    annotations:
-    agentVersion: {{ .Values.amalogs.image.agentVersion }}
-    dockerProviderVersion: {{ .Values.amalogs.image.dockerProviderVersion }}
+    agentVersion: {{ .Values.amalogs.image.agentVersion | quote }}
+    dockerProviderVersion: {{ .Values.amalogs.image.dockerProviderVersion | quote }}
     schema-versions: "v1"
     checksum/secret: {{ include (print $.Template.BasePath "/ama-logs-secret.yaml") . | sha256sum }}
     checksum/config: {{ toYaml .Values.amalogs.resources | sha256sum }}
@@ -57,11 +57,11 @@ spec:
        - name: CLUSTER_IDENTITY
          value: "false"
        - name: CLUSTER_TYPE
-         value: {{ (split "/" .Values.Azure.Cluster.ResourceId)._7 }}
+         value: {{ (split "/" .Values.Azure.Cluster.ResourceId)._7 | quote }}
        - name: EXTENSION_ARMID
-         value: {{ .Values.Azure.Extension.ResourceId }}
+         value: {{ .Values.Azure.Extension.ResourceId | quote }}
        - name: EXTENSION_NAME
-         value: {{ .Values.Azure.Extension.Name }}
+         value: {{ .Values.Azure.Extension.Name | quote }}
        - name: MSI_ADAPTER_LISTENING_PORT
          value: "8421"
        - name: MANAGED_IDENTITY_AUTH
@@ -101,7 +101,7 @@ spec:
      {{- end }}
 {{- end }}
      - name: ama-logs
-       image: {{ printf "%s:%s" .Values.amalogs.image.repo .Values.amalogs.image.tag }}
+       image: {{ include "amalogs.imageRef" (list .Values.amalogs.image.repo .Values.amalogs.image.tag) }}
        imagePullPolicy: IfNotPresent
        resources:
 {{ toYaml .Values.amalogs.resources.daemonsetlinux | indent 9 }}
@@ -174,7 +174,7 @@ spec:
          value: {{ .Values.amalogs.metricsEndpoint | quote }}
        {{- else if ne .Values.Azure.proxySettings.autonomousFqdn "<arca_autonomous_fqdn>" }}
        - name: CUSTOM_METRICS_ENDPOINT
-         value: "https://metricsingestiongateway.monitoring.{{ .Values.Azure.proxySettings.autonomousFqdn }}"
+         value: {{ printf "https://metricsingestiongateway.monitoring.%s" .Values.Azure.proxySettings.autonomousFqdn | quote }}
        {{- end }}
        {{- if ne .Values.amalogs.tokenAudience "<your_token_audience>" }}
        - name: customResourceEndpoint
@@ -193,7 +193,7 @@ spec:
          value: {{ .Values.amalogs.enableTelegrafLivenessprobe | quote }}
        {{- end }}
        - name: CLUSTER_CLOUD_ENVIRONMENT
-         value: "{{ .Values.Azure.Cluster.Cloud | lower }}"
+         value: {{ .Values.Azure.Cluster.Cloud | lower | quote }}
        - name: HOSTNAME
          valueFrom:
             fieldRef:
@@ -212,8 +212,8 @@ spec:
          protocol: UDP
        {{- if .Values.amalogs.syslog.enabled }}
        - name: syslog
-         containerPort: {{ .Values.amalogs.syslog.syslogPort }}
-         hostPort: {{ .Values.amalogs.syslog.syslogPort }}
+         containerPort: {{ include "amalogs.port" .Values.amalogs.syslog.syslogPort }}
+         hostPort: {{ include "amalogs.port" .Values.amalogs.syslog.syslogPort }}
          protocol: TCP
        {{- end }}
        volumeMounts:
@@ -245,7 +245,7 @@ spec:
           name: settings-vol-config
           readOnly: true
         {{- if .Values.amalogs.logsettings.custommountpath }}
-        - mountPath: {{ .Values.amalogs.logsettings.custommountpath }}
+        - mountPath: {{ .Values.amalogs.logsettings.custommountpath | quote }}
           name: custom-mount-path
         {{- end }}
         - mountPath: /etc/config/settings/adx
@@ -262,7 +262,7 @@ spec:
         timeoutSeconds: 15
    {{- if .Values.amalogs.sidecarscraping }}
      - name: ama-logs-prometheus
-       image: {{ printf "%s:%s" .Values.amalogs.image.repo .Values.amalogs.image.tag }}
+       image: {{ include "amalogs.imageRef" (list .Values.amalogs.image.repo .Values.amalogs.image.tag) }}
        imagePullPolicy: IfNotPresent
        resources:
 {{ toYaml .Values.amalogs.resources.daemonsetlinuxsidecar | indent 9 }}
@@ -307,7 +307,7 @@ spec:
             fieldRef:
               fieldPath: spec.nodeName
        - name: CLUSTER_CLOUD_ENVIRONMENT
-         value: "{{ .Values.Azure.Cluster.Cloud | lower }}"
+         value: {{ .Values.Azure.Cluster.Cloud | lower | quote }}
        securityContext:
          privileged: true
          capabilities:
@@ -405,7 +405,7 @@ spec:
     {{- if .Values.amalogs.logsettings.custommountpath }}
     - name: custom-mount-path
       hostPath:
-       path: {{ .Values.amalogs.logsettings.custommountpath }}
+       path: {{ .Values.amalogs.logsettings.custommountpath | quote }}
     {{- end }}
     - name: ama-logs-adx-secret
       secret:

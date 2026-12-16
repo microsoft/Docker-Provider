@@ -6,10 +6,10 @@ metadata:
    chart: {{ .Chart.Name }}-{{ .Chart.Version | replace "+" "_" }}
    release: {{ .Release.Name }}
 spec:
-  type: {{ .Values.service.type }}
+  type: {{ .Values.service.type | quote }}
   ports:
-    - port: {{ .Values.service.port }}
-      targetPort: {{ .Values.service.port }}
+    - port: {{ include "amalogs.port" .Values.service.port }}
+      targetPort: {{ include "amalogs.port" .Values.service.port }}
       protocol: TCP
       name: fluentbit-fwd
   selector:
