@@ -312,4 +312,48 @@ class TomlParserConfigValueHandlingTest < Minitest::Test
     assert_includes result[:output], "Invalid"
   end
 
+  # kubernetes/windows/main.ps1 imports the settings files that every parser defining
+  # get_command_windows generates, one KEY=value line at a time, so no value may start another line.
+  # Only that method is loaded, because the parsers otherwise run on load.
+  def windows_settings_serializers
+    paths = Dir.glob(File.join(REPO, "build/{common,windows}/installer/scripts/*.rb")).sort
+               .reject { |path| path.end_with?("_test.rb") }
+               .select { |path| File.read(path).match?(/^def get_command_windows\b/) }
+    assert_operator paths.length, :>=, 6, "the Windows settings file parsers were not found"
+    paths.to_h do |path|
+      definition = File.read(path)[/^def get_command_windows\b.*?^end\b/m]
+      [path.delete_prefix("#{REPO}/"), Object.new.tap { |serializer| serializer.instance_eval(definition, path) }]
+    end
+  end
+
+  def test_windows_settings_reject_values_that_could_add_lines
+    windows_settings_serializers.each do |path, serializer|
+      ["\n", "\r", "\r\n", "\u0000", "\u001b", "\u007f"].each do |control|
+        line = nil
+        output, = capture_io { line = serializer.get_command_windows("AZMON_SETTING", "true#{control}UNEXPECTED_SETTING=1") }
+
+        assert_equal "", line, "#{path}: #{control.inspect} must not reach the settings file"
+        assert_includes output, "AZMON_SETTING", path
+        refute_includes output, "UNEXPECTED_SETTING", "#{path}: the rejected value must not be logged"
+      end
+    end
+  end
+
+  def test_windows_settings_preserve_supported_values
+    values = {
+      "true" => "true", "" => "", nil => "", 30 => "30", false => "false", "a\tb" => "a\tb", "500\u00b5s" => "500\u00b5s",
+      "kube-system:coredns,calico-system:calico-node" => "kube-system:coredns,calico-system:calico-node",
+      "C:\\var\\log\\containers\\*.log" => "C:\\var\\log\\containers\\*.log",
+    }
+    windows_settings_serializers.each do |path, serializer|
+      values.each do |value, expected|
+        line = nil
+        output, = capture_io { line = serializer.get_command_windows("AZMON_SETTING", value) }
+
+        assert_equal "AZMON_SETTING=#{expected}\n", line, "#{path}: #{value.inspect}"
+        assert_empty output, "#{path}: #{value.inspect}"
+      end
+    end
+  end
+
 end

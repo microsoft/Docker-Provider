@@ -343,4 +343,42 @@ class TomlParserTest < Minitest::Test
     assert_equal "*.csv2", result[:env]["AZMON_CLUSTER_LOG_TAIL_EXCLUDE_PATH"]
     assert_equal "podlabels,#{value}", result[:env]["AZMON_KUBERNETES_METADATA_INCLUDES_FIELDS"]
   end
+
+  # These settings are not otherwise validated, so their values reach get_command_windows as configured.
+  def test_windows_env_file_rejects_control_characters_in_values
+    ["\n", "\r", "\r\n"].each do |line_break|
+      value = "tenant#{line_break}UNEXPECTED_SETTING=1"
+      config = <<~TOML
+        [log_collection_settings.stdout]
+        enabled = true
+        exclude_namespaces = ["tenant-a"]
+        collect_system_pod_logs = [#{JSON.generate("kube-system:#{value}")}]
+        [log_collection_settings.stderr]
+        enabled = true
+        exclude_namespaces = [#{JSON.generate(value)}]
+        [log_collection_settings.env_var]
+        enabled = #{JSON.generate("false#{line_break}UNEXPECTED_SETTING=1")}
+        [log_collection_settings.metadata_collection]
+        enabled = true
+        include_fields = ["podlabels", #{JSON.generate(value)}]
+      TOML
+      result = run_parser(config, "windows")
+
+      refute_includes result[:windows], "UNEXPECTED_SETTING", line_break.inspect
+      %w[AZMON_STDOUT_INCLUDED_SYSTEM_PODS AZMON_STDERR_EXCLUDED_NAMESPACES AZMON_CLUSTER_COLLECT_ENV_VAR
+         AZMON_KUBERNETES_METADATA_INCLUDES_FIELDS].each do |variable|
+        refute_match(/^#{variable}=/, result[:windows], "#{line_break.inspect}: #{variable} must be left at its default")
+        assert_includes result[:output], "config::WARN: ignoring #{variable}: value contains control characters"
+      end
+      assert_includes result[:windows], "AZMON_STDOUT_EXCLUDED_NAMESPACES=tenant-a\n"
+      assert_includes result[:windows], "AZMON_COLLECT_STDERR_LOGS=true\n"
+      result[:windows].each_line { |line| assert_match(/\A[A-Z][A-Z0-9_]*=[^\r\n]*\n\z/, line) }
+    end
+  end
+
+  def test_windows_env_file_preserves_supported_values
+    result = run_parser("[log_collection_settings.stdout]\nenabled = true\nexclude_namespaces = [\"a\", \"b\"]\n", "windows")
+
+    assert_includes result[:windows], "AZMON_STDOUT_EXCLUDED_NAMESPACES=a,b\n"
+  end
 end
