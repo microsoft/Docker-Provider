@@ -1,8 +1,6 @@
 package lib
 
 import (
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -163,10 +161,19 @@ func isCAdvisorOnSecurePort() bool {
 	return cAdvisorSecurePort
 }
 
+func getKubeletServerNames(winNode map[string]string, uri *url.URL) []string {
+	names := []string{uri.Hostname()}
+	if winNode != nil {
+		names = append(names, winNode["Hostname"])
+	} else {
+		names = append(names, GetHostname())
+	}
+	return names
+}
+
 func getResponse(winNode map[string]string, relativeUri string) (*http.Response, error) {
 	var response *http.Response
 	Log.Infof("Getting CAdvisor Uri Response")
-	bearerToken, _ := ioutil.ReadFile(BEARER_TOKEN_FILE)
 
 	cAdvisorUri := getCAdvisorUri(winNode, relativeUri)
 	Log.Infof("CAdvisor Uri: %s", cAdvisorUri)
@@ -178,17 +185,9 @@ func getResponse(winNode map[string]string, relativeUri string) (*http.Response,
 			return nil, err
 		}
 
+		securePort := isCAdvisorOnSecurePort()
 		var httpClient *http.Client
-		if isCAdvisorOnSecurePort() {
-			caCert, err := ioutil.ReadFile(CA_CERT_PATH)
-			if err != nil {
-				Log.Errorf("Failed to read CA cert: %s", err)
-				return nil, err
-			}
-
-			caCertPool := x509.NewCertPool()
-			caCertPool.AppendCertsFromPEM(caCert)
-
+		if securePort {
 			httpClient = &http.Client{
 				Transport: &http.Transport{
 					Proxy: http.ProxyFromEnvironment,
@@ -197,10 +196,7 @@ func getResponse(winNode map[string]string, relativeUri string) (*http.Response,
 					}).DialContext,
 					TLSHandshakeTimeout:   20 * time.Second,
 					ExpectContinueTimeout: 1 * time.Second,
-					TLSClientConfig: &tls.Config{
-						RootCAs:            caCertPool,
-						InsecureSkipVerify: true,
-					},
+					TLSClientConfig:       newKubeletTLSConfig(CA_CERT_PATH, kubeletServingCertPaths(), getKubeletServerNames(winNode, uri)),
 				},
 				Timeout: 40 * time.Second,
 			}
@@ -215,7 +211,11 @@ func getResponse(winNode map[string]string, relativeUri string) (*http.Response,
 			Log.Errorf("Failed to create HTTP request: %s", err)
 			return nil, err
 		}
-		req.Header.Add("Authorization", fmt.Sprintf("Bearer %s", bearerToken))
+		// Credentials are only sent over the authenticated TLS connection.
+		if securePort {
+			bearerToken, _ := ioutil.ReadFile(BEARER_TOKEN_FILE)
+			req.Header.Add("Authorization", fmt.Sprintf("Bearer %s", bearerToken))
+		}
 		response, err = httpClient.Do(req)
 		if err != nil {
 			Log.Errorf("Failed to get HTTP response: %s", err)

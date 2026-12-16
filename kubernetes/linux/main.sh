@@ -908,14 +908,22 @@ fi
 
 echo "MUTE_PROM_SIDECAR = $MUTE_PROM_SIDECAR"
 
+# Certificates trusted for the kubelet's secure port: the cluster CA and the node's own kubelet serving certificate.
+KUBELET_CA_BUNDLE_FILE="/etc/opt/microsoft/docker-cimprov/kubelet-ca-bundle.crt"
+ruby /opt/kubelet-request.rb ca-bundle "$KUBELET_CA_BUNDLE_FILE" || cp /var/run/secrets/kubernetes.io/serviceaccount/ca.crt "$KUBELET_CA_BUNDLE_FILE"
+# The service account token is only used for the kubelet's secure port.
+setGlobalEnvVar KUBELET_BEARER_TOKEN_FILE ""
+setGlobalEnvVar KUBELET_TLS_SERVER_NAME ""
+
 if [ "${GENEVA_LOGS_INTEGRATION_SERVICE_MODE}" == "true" ]; then
      echo "running in geneva logs telemetry service mode"
 else
-      #Setting environment variable for CAdvisor metrics to use port 10255/10250 based on curl request
-      echo "Making wget request to cadvisor endpoint with port 10250"
+      #Setting environment variable for CAdvisor metrics to use port 10255/10250 based on the kubelet's response
+      echo "Making request to cadvisor endpoint with port 10250"
       #Defaults to use secure port: 10250
       cAdvisorIsSecure=true
-      RET_CODE=$(wget --server-response https://$NODE_IP:10250/stats/summary --no-check-certificate --header="Authorization: Bearer $(cat /var/run/secrets/kubernetes.io/serviceaccount/token)" 2>&1 | awk '/^  HTTP/{print $2}')
+      # kubelet-request.rb verifies the kubelet's serving certificate before sending the service account token
+      RET_CODE=$(ruby /opt/kubelet-request.rb status /stats/summary)
       if [ -z "$RET_CODE" ] || [ $RET_CODE -ne 200 ]; then
             echo "Making wget request to cadvisor endpoint with port 10255 since failed with port 10250"
             RET_CODE=$(wget --server-response http://$NODE_IP:10255/stats/summary 2>&1 | awk '/^  HTTP/{print $2}')
@@ -934,8 +942,8 @@ else
             echo "export IS_SECURE_CADVISOR_PORT=true" >>~/.bashrc
             export CADVISOR_METRICS_URL="https://$NODE_IP:10250/metrics"
             echo "export CADVISOR_METRICS_URL=https://$NODE_IP:10250/metrics" >>~/.bashrc
-            echo "Making curl request to cadvisor endpoint /pods with port 10250 to get the configured container runtime on kubelet"
-            podWithValidContainerId=$(curl -s -k -H "Authorization: Bearer $(cat /var/run/secrets/kubernetes.io/serviceaccount/token)" https://$NODE_IP:10250/pods | jq -R 'fromjson? | [ .items[] | select( any(.status.phase; contains("Running")) ) ] | .[0]')
+            echo "Making request to cadvisor endpoint /pods with port 10250 to get the configured container runtime on kubelet"
+            podWithValidContainerId=$(ruby /opt/kubelet-request.rb get /pods | jq -R 'fromjson? | [ .items[] | select( any(.status.phase; contains("Running")) ) ] | .[0]')
       else
             echo "Using port 10255"
             export IS_SECURE_CADVISOR_PORT=false
@@ -967,6 +975,14 @@ else
             fi
       else
             echo "-e error either /pods API request failed or no running pods"
+      fi
+
+      if [ "$cAdvisorIsSecure" = true ]; then
+            setGlobalEnvVar KUBELET_BEARER_TOKEN_FILE "/var/run/secrets/kubernetes.io/serviceaccount/token"
+            # telegraf verifies the kubelet's serving certificate against this name
+            KUBELET_TLS_SERVER_NAME=$(ruby /opt/kubelet-request.rb server-name) || KUBELET_TLS_SERVER_NAME="$HOSTNAME"
+            echo "kubelet serving certificate name: $KUBELET_TLS_SERVER_NAME"
+            setGlobalEnvVar KUBELET_TLS_SERVER_NAME "$KUBELET_TLS_SERVER_NAME"
       fi
 
       echo "configured container runtime on kubelet is : $CONTAINER_RUNTIME"
