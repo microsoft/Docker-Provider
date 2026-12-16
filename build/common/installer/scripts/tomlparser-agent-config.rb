@@ -593,7 +593,13 @@ else
 end
 
 def get_command_windows(env_variable_name, env_variable_value)
-  return "#{env_variable_name}=#{env_variable_value}\n"
+  value = env_variable_value.to_s
+  # The generated file is line oriented; CR/LF or other control characters (tab excepted) are never valid in a setting value.
+  if value.bytes.any? { |b| (b < 0x20 && b != 0x09) || b == 0x7f }
+    puts "config::WARN: ignoring #{env_variable_name}: value contains control characters, using the default"
+    return ""
+  end
+  return "#{env_variable_name}=#{value}\n"
 end
 
 if !@os_type.nil? && !@os_type.empty? && @os_type.strip.casecmp("windows") == 0
