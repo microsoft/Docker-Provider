@@ -27,6 +27,10 @@ RUN choco install -y ruby --version 3.1.1.1 --params "'/InstallDir:C:\ruby31'" \
 RUN refreshenv \
 && ridk install 2 3 \
 && echo gem: --no-document >> C:\ProgramData\gemrc \
+# The updated MSYS2 GCC (15+) defaults to C23, which breaks native gems built against Ruby 3.1 headers on Windows
+# (https://bugs.ruby-lang.org/issues/21286, not fixed in 3.1). mkmf reads CONFIGURE_ARGS; --with-cflags replaces
+# Ruby 3.1.1's default CFLAGS, so keep them and build as gnu17. -fpermissive keeps GCC 13's warning-only behavior.
+&& set "CONFIGURE_ARGS=--with-cflags='-O3 -fno-fast-math -fstack-protector-strong -std=gnu17 -fpermissive'" \
 # Install fluentd and its dependencies
 && gem install oj -v 3.16.1 \
 && gem install fluentd -v 1.16.3 \
