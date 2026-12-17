@@ -65,13 +65,58 @@ spec:
         app: log-gen
         os: windows
     spec:
+      # Windows containers must match the host OS build: ltsc2022 runs only on Windows Server 2022.
       nodeSelector:
         kubernetes.io/os: windows
+        node.kubernetes.io/windows-build: 10.0.20348
       tolerations:
       - operator: Exists
       containers:
       - name: log-gen
         image: mcr.microsoft.com/windows/servercore:ltsc2022
+        command: ["powershell", "-c"]
+        args:
+        - '$i = 0; while ($true) { $i++; Write-Output "log-gen-windows line $i node=$env:NODE_NAME ts=$(Get-Date -Format o)"; Start-Sleep -Seconds 1 }'
+        env:
+        - name: NODE_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        resources:
+          requests:
+            cpu: 50m
+            memory: 256Mi
+          limits:
+            cpu: 200m
+            memory: 512Mi
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: log-gen-windows-2025
+  namespace: log-gen-all-nodes
+  labels:
+    app: log-gen
+    os: windows-2025
+spec:
+  selector:
+    matchLabels:
+      app: log-gen
+      os: windows-2025
+  template:
+    metadata:
+      labels:
+        app: log-gen
+        os: windows-2025
+    spec:
+      nodeSelector:
+        kubernetes.io/os: windows
+        node.kubernetes.io/windows-build: 10.0.26100
+      tolerations:
+      - operator: Exists
+      containers:
+      - name: log-gen
+        image: mcr.microsoft.com/windows/servercore:ltsc2025
         command: ["powershell", "-c"]
         args:
         - '$i = 0; while ($true) { $i++; Write-Output "log-gen-windows line $i node=$env:NODE_NAME ts=$(Get-Date -Format o)"; Start-Sleep -Seconds 1 }'
