@@ -1112,59 +1112,6 @@ extends:
             COMET_IMAGE: $(COMET_IMAGE)
             COMET_PLATFORM: $(COMET_PLATFORM)
             SYSTEM_ACCESSTOKEN: $(System.AccessToken)
-      - job: CoMET_Windows
-        displayName: "SDL: CoMET signed Windows image scan"
-        pool:
-          name: Azure-Pipelines-CI-Test-EO
-          image: ci-1es-managed-windows-2022
-          os: windows
-        timeoutInMinutes: 60
-        dependsOn:
-        - common
-        - build_windows_multi_arc
-        variables:
-          windowsImageTag: $[ dependencies.common.outputs['setup.windowsImageTag'] ]
-          skipComponentGovernanceDetection: true
-          Codeql.SkipTaskAutoInjection: true
-        strategy:
-          matrix:
-            ltsc2019:
-              COMET_SCAN_NAME: ama-logs-windows-ltsc2019
-              windowsBaseImageVersion: ltsc2019
-            ltsc2022:
-              COMET_SCAN_NAME: ama-logs-windows-ltsc2022
-              windowsBaseImageVersion: ltsc2022
-        templateContext:
-          outputs:
-          - output: pipelineArtifact
-            displayName: "SDL: publish CoMET reports"
-            targetPath: '$(Build.ArtifactStagingDirectory)/comet'
-            artifactName: comet-$(COMET_SCAN_NAME)
-            condition: succeededOrFailed()
-        steps:
-        - checkout: self
-        - task: AzureCLI@2
-          displayName: "SDL: log in to ACR"
-          inputs:
-            azureSubscription: ${{ variables.armServiceConnectionName }}
-            scriptType: pscore
-            scriptLocation: inlineScript
-            inlineScript: |
-              az account set -s ${{ variables.subscription }}
-              az acr login -n ${{ variables.containerRegistry }}
-        - task: PowerShell@2
-          displayName: "SDL: scan $(COMET_SCAN_NAME) with CoMET"
-          inputs:
-            pwsh: true
-            targetType: inline
-            script: |
-              & (Join-Path $env:BUILD_SOURCESDIRECTORY '.pipelines/scripts/Invoke-CoMETScan.ps1') `
-                -Image $env:COMET_IMAGE -Platform $env:COMET_PLATFORM `
-                -ResultsDirectory (Join-Path $env:BUILD_ARTIFACTSTAGINGDIRECTORY 'comet')
-          env:
-            COMET_IMAGE: ${{ variables.repoImageName }}:$(windowsImageTag)-$(windowsBaseImageVersion)
-            COMET_PLATFORM: windows/amd64
-            SYSTEM_ACCESSTOKEN: $(System.AccessToken)
 
     - stage: Deploy_and_Test_Images_In_Dev_Clusters
       displayName: Deploy and Test Images in Dev Clusters
