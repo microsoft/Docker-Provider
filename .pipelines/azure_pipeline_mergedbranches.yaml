@@ -1001,6 +1001,170 @@ extends:
               echo "{\"helmChartName\":\"azuremonitor-containers\",\"helmChartVersion\":\"$(HELM_SEMVER)\",\"helmChartRef\":\"oci://${{ variables.chartRepoName }}/azuremonitor-containers:$(HELM_SEMVER)\",\"helmChartArcRef\":\"oci://${{ variables.chartRepoName }}/azuremonitor-containers:$(HELM_SEMVER)-arc\"}" > $(Build.ArtifactStagingDirectory)/helm-chart/metadata.json
               cat $(Build.ArtifactStagingDirectory)/helm-chart/metadata.json
               echo "##vso[task.logissue type=warning]Helm chart pushed: oci://${{ variables.chartRepoName }}/azuremonitor-containers:$(HELM_SEMVER) and :$(HELM_SEMVER)-arc"
+      - job: CoMET_Linux_Matrix
+        displayName: "SDL: discover Linux image scan platforms"
+        pool:
+          name: Azure-Pipelines-CI-Test-EO
+          image: ci-1es-managed-ubuntu-2204
+          os: linux
+        dependsOn:
+        - common
+        - build_linux
+        variables:
+          linuxImagetag: $[ dependencies.common.outputs['setup.linuxImagetag'] ]
+          skipComponentGovernanceDetection: true
+          Codeql.SkipTaskAutoInjection: true
+        steps:
+        - checkout: none
+        - task: AzureCLI@2
+          displayName: "SDL: log in to ACR"
+          inputs:
+            azureSubscription: ${{ variables.armServiceConnectionName }}
+            scriptType: pscore
+            scriptLocation: inlineScript
+            inlineScript: |
+              az account set -s ${{ variables.subscription }}
+              az acr login -n ${{ variables.containerRegistry }}
+        - task: PowerShell@2
+          name: discover
+          displayName: "SDL: generate CoMET matrix from the published manifest"
+          inputs:
+            pwsh: true
+            targetType: inline
+            script: |
+              $ErrorActionPreference = 'Stop'
+              $PSNativeCommandUseErrorActionPreference = $false
+              $image = $env:COMET_IMAGE
+              $manifestJson = docker buildx imagetools inspect $image --raw
+              if ($LASTEXITCODE -ne 0) {
+                throw "Cannot inspect published image $image; exit code $LASTEXITCODE."
+              }
+              $manifest = $manifestJson | ConvertFrom-Json
+              $platforms = @($manifest.manifests | Where-Object { $_.platform.os -eq 'linux' })
+              if ($platforms.Count -eq 0) {
+                throw "No Linux platform manifests found for $image."
+              }
+              # Scan each platform image by digest; scanning the multi-arch tag selects only one variant.
+              $repository = $image.Substring(0, $image.LastIndexOf(':'))
+              $matrix = [ordered]@{}
+              foreach ($descriptor in $platforms) {
+                $architecture = $descriptor.platform.architecture
+                if ([string]::IsNullOrWhiteSpace($architecture) -or
+                    $descriptor.digest -notmatch '^sha256:[0-9a-f]{64}$') {
+                  throw "Invalid Linux platform descriptor for $image."
+                }
+                $key = "linux_$architecture"
+                if ($matrix.Contains($key)) {
+                  throw "Multiple linux/$architecture manifests found for $image."
+                }
+                Write-Host "Discovered linux/$architecture ($($descriptor.digest))."
+                $matrix[$key] = @{
+                  COMET_SCAN_NAME = "ama-logs-linux-$architecture"
+                  COMET_IMAGE = "$repository@$($descriptor.digest)"
+                  COMET_PLATFORM = "linux/$architecture"
+                }
+              }
+              $json = ConvertTo-Json -InputObject $matrix -Depth 4 -Compress
+              Write-Host "##vso[task.setvariable variable=matrix;isOutput=true]$json"
+          env:
+            COMET_IMAGE: ${{ variables.repoImageName }}:$(linuxImagetag)
+      - job: CoMET_Linux
+        displayName: "SDL: CoMET Linux image scan"
+        pool:
+          name: Azure-Pipelines-CI-Test-EO
+          image: ci-1es-managed-ubuntu-2204
+          os: linux
+        timeoutInMinutes: 60
+        dependsOn: CoMET_Linux_Matrix
+        variables:
+          skipComponentGovernanceDetection: true
+          Codeql.SkipTaskAutoInjection: true
+        strategy:
+          matrix: $[ dependencies.CoMET_Linux_Matrix.outputs['discover.matrix'] ]
+        templateContext:
+          outputs:
+          - output: pipelineArtifact
+            displayName: "SDL: publish CoMET reports"
+            targetPath: '$(Build.ArtifactStagingDirectory)/comet'
+            artifactName: comet-$(COMET_SCAN_NAME)
+            condition: succeededOrFailed()
+        steps:
+        - checkout: self
+        - task: AzureCLI@2
+          displayName: "SDL: log in to ACR"
+          inputs:
+            azureSubscription: ${{ variables.armServiceConnectionName }}
+            scriptType: pscore
+            scriptLocation: inlineScript
+            inlineScript: |
+              az account set -s ${{ variables.subscription }}
+              az acr login -n ${{ variables.containerRegistry }}
+        - task: PowerShell@2
+          displayName: "SDL: scan $(COMET_SCAN_NAME) with CoMET"
+          inputs:
+            pwsh: true
+            targetType: inline
+            script: |
+              & (Join-Path $env:BUILD_SOURCESDIRECTORY '.pipelines/scripts/Invoke-CoMETScan.ps1') `
+                -Image $env:COMET_IMAGE -Platform $env:COMET_PLATFORM `
+                -ResultsDirectory (Join-Path $env:BUILD_ARTIFACTSTAGINGDIRECTORY 'comet')
+          env:
+            COMET_IMAGE: $(COMET_IMAGE)
+            COMET_PLATFORM: $(COMET_PLATFORM)
+            SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      - job: CoMET_Windows
+        displayName: "SDL: CoMET signed Windows image scan"
+        pool:
+          name: Azure-Pipelines-CI-Test-EO
+          image: ci-1es-managed-windows-2022
+          os: windows
+        timeoutInMinutes: 60
+        dependsOn:
+        - common
+        - build_windows_multi_arc
+        variables:
+          windowsImageTag: $[ dependencies.common.outputs['setup.windowsImageTag'] ]
+          skipComponentGovernanceDetection: true
+          Codeql.SkipTaskAutoInjection: true
+        strategy:
+          matrix:
+            ltsc2019:
+              COMET_SCAN_NAME: ama-logs-windows-ltsc2019
+              windowsBaseImageVersion: ltsc2019
+            ltsc2022:
+              COMET_SCAN_NAME: ama-logs-windows-ltsc2022
+              windowsBaseImageVersion: ltsc2022
+        templateContext:
+          outputs:
+          - output: pipelineArtifact
+            displayName: "SDL: publish CoMET reports"
+            targetPath: '$(Build.ArtifactStagingDirectory)/comet'
+            artifactName: comet-$(COMET_SCAN_NAME)
+            condition: succeededOrFailed()
+        steps:
+        - checkout: self
+        - task: AzureCLI@2
+          displayName: "SDL: log in to ACR"
+          inputs:
+            azureSubscription: ${{ variables.armServiceConnectionName }}
+            scriptType: pscore
+            scriptLocation: inlineScript
+            inlineScript: |
+              az account set -s ${{ variables.subscription }}
+              az acr login -n ${{ variables.containerRegistry }}
+        - task: PowerShell@2
+          displayName: "SDL: scan $(COMET_SCAN_NAME) with CoMET"
+          inputs:
+            pwsh: true
+            targetType: inline
+            script: |
+              & (Join-Path $env:BUILD_SOURCESDIRECTORY '.pipelines/scripts/Invoke-CoMETScan.ps1') `
+                -Image $env:COMET_IMAGE -Platform $env:COMET_PLATFORM `
+                -ResultsDirectory (Join-Path $env:BUILD_ARTIFACTSTAGINGDIRECTORY 'comet')
+          env:
+            COMET_IMAGE: ${{ variables.repoImageName }}:$(windowsImageTag)-$(windowsBaseImageVersion)
+            COMET_PLATFORM: windows/amd64
+            SYSTEM_ACCESSTOKEN: $(System.AccessToken)
 
     - stage: Deploy_and_Test_Images_In_Dev_Clusters
       displayName: Deploy and Test Images in Dev Clusters

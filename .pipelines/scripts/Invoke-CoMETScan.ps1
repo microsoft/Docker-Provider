@@ -1,0 +1,131 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)]
+    [string]$Image,
+
+    [Parameter(Mandatory)]
+    [ValidateSet('linux/amd64', 'linux/arm64', 'windows/amd64')]
+    [string]$Platform,
+
+    [Parameter(Mandatory)]
+    [string]$ResultsDirectory
+)
+
+# Scans a published image with standalone CoMET (https://aka.ms/CoMET). The Docker client must
+# already be logged in to the image's registry; the pipeline runs `az acr login` first.
+
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
+Set-StrictMode -Version Latest
+
+function Invoke-Docker {
+    param([string[]]$Arguments)
+
+    & docker @Arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Docker $($Arguments[0]) failed with exit code $LASTEXITCODE."
+    }
+}
+
+$targetOS, $targetArchitecture = $Platform.Split('/')
+$scanner = "mcr.microsoft.com/tvm-containers/shavsa/comet:v1-$targetOS-amd64"
+New-Item -ItemType Directory -Path $ResultsDirectory -Force | Out-Null
+$ResultsDirectory = (Resolve-Path -LiteralPath $ResultsDirectory).Path
+$metadata = [ordered]@{
+    image = $Image
+    platform = $Platform
+    scanner = $scanner
+    imageId = $null
+    repoDigests = @()
+    scannerId = $null
+    scannerRepoDigests = @()
+    scanExitCode = $null
+}
+
+try {
+    foreach ($name in @('SYSTEM_ACCESSTOKEN', 'SYSTEM_COLLECTIONURI', 'SYSTEM_TEAMPROJECTID',
+            'SYSTEM_PLANID', 'SYSTEM_JOBID')) {
+        if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
+            throw "Required pipeline environment variable $name is missing."
+        }
+    }
+
+    $info = Invoke-Docker -Arguments @('info', '--format', '{{json .}}') | ConvertFrom-Json
+    if ($info.OSType -ne $targetOS) {
+        throw "The $Platform image requires a $targetOS Docker daemon; found $($info.OSType)."
+    }
+    if ($targetOS -eq 'linux' -and $info.Driver -ne 'overlay2') {
+        throw "CoMET requires Docker overlay2 for full OS and language scanning; found $($info.Driver)."
+    }
+
+    # CoMET cannot pull images itself; it scans the local copy through the Docker API.
+    Invoke-Docker -Arguments @('pull', '--platform', $Platform, $Image) | Out-Host
+    $target = Invoke-Docker -Arguments @('image', 'inspect', '--format', '{{json .}}', $Image) | ConvertFrom-Json
+    if ($target.Os -ne $targetOS -or $target.Architecture -ne $targetArchitecture) {
+        throw "Pulled image platform $($target.Os)/$($target.Architecture) does not match $Platform."
+    }
+    $metadata.imageId = $target.Id
+    $metadata.repoDigests = @($target.RepoDigests)
+    Invoke-Docker -Arguments @('pull', '--platform', "$targetOS/amd64", $scanner) | Out-Host
+    $scannerInfo = Invoke-Docker -Arguments @('image', 'inspect', '--format', '{{json .}}', $scanner) | ConvertFrom-Json
+    $metadata.scannerId = $scannerInfo.Id
+    $metadata.scannerRepoDigests = @($scannerInfo.RepoDigests)
+
+    $oidcUri = '{0}{1}/_apis/distributedtask/hubs/build/plans/{2}/jobs/{3}/oidctoken?api-version=7.1-preview.1' -f `
+        $env:SYSTEM_COLLECTIONURI, $env:SYSTEM_TEAMPROJECTID, $env:SYSTEM_PLANID, $env:SYSTEM_JOBID
+    $response = Invoke-RestMethod -Uri $oidcUri -Method Post -Body '{}' -ContentType 'application/json' `
+        -Headers @{ Authorization = "Bearer $env:SYSTEM_ACCESSTOKEN" }
+    if ([string]::IsNullOrWhiteSpace($response.oidcToken)) {
+        throw 'Azure DevOps returned an empty CoMET OIDC token.'
+    }
+    Write-Host "##vso[task.setsecret]$($response.oidcToken)"
+
+    $dockerArguments = @('run', '--rm')
+    if ($targetOS -eq 'windows') {
+        $containerResults = 'C:\results'
+        $dockerArguments += @(
+            '--isolation=hyperv',
+            '--mount', 'type=npipe,source=\\.\pipe\docker_engine,target=\\.\pipe\docker_engine',
+            '--volume', 'scanutilitywin:C:\internal',
+            '--volume', 'qualys_binaries_volume:C:\qualys_binaries'
+        )
+    } else {
+        $containerResults = '/results'
+        $dockerArguments += @(
+            '--volume', '/var/run/docker.sock:/var/run/docker.sock',
+            '--volume', 'scanutility:/internal'
+        )
+    }
+    $dockerArguments += @(
+        '--mount', "type=bind,source=$ResultsDirectory,target=$containerResults",
+        $scanner, 'scan',
+        '--oidc-token', $response.oidcToken,
+        '--force-manifest-download',
+        '--scan-result-path', $containerResults,
+        '--min-severity-results', '1.0',
+        '--scan-languages', 'JAVA,Python,GO,Node.js,.Net,PHP,Ruby,Rust',
+        $Image
+    )
+
+    & docker @dockerArguments
+    $metadata.scanExitCode = $LASTEXITCODE
+    if ($metadata.scanExitCode -notin @(0, 1)) {
+        throw "CoMET could not scan $Image ($Platform); exit code $($metadata.scanExitCode)."
+    }
+
+    $jsonReports = @(Get-ChildItem -LiteralPath $ResultsDirectory -Recurse -Filter '*.json' -File |
+        Where-Object Name -ne 'scan-metadata.json')
+    $xmlReports = @(Get-ChildItem -LiteralPath $ResultsDirectory -Recurse -Filter '*.xml' -File)
+    if ($jsonReports.Count -eq 0 -or $xmlReports.Count -eq 0) {
+        throw 'CoMET did not produce both JSON and XML reports; the scan is incomplete.'
+    }
+    if ($metadata.scanExitCode -eq 1) {
+        Write-Host "##vso[task.logissue type=warning]CoMET found vulnerabilities in $Image ($Platform). See the CoMET report artifact; findings are non-blocking during rollout."
+    }
+} finally {
+    $metadata | ConvertTo-Json -Depth 4 |
+        Set-Content -LiteralPath (Join-Path $ResultsDirectory 'scan-metadata.json') -Encoding UTF8
+}
+
+# PowerShell@2 propagates LASTEXITCODE; findings are advisory, unlike scanner errors.
+$global:LASTEXITCODE = 0
