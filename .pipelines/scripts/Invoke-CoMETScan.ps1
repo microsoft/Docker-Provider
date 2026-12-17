@@ -40,6 +40,7 @@ $metadata = [ordered]@{
     scannerId = $null
     scannerRepoDigests = @()
     scanExitCode = $null
+    vulnerabilityCount = $null
 }
 
 try {
@@ -114,7 +115,10 @@ try {
         '--oidc-token', $response.oidcToken,
         '--force-manifest-download',
         '--scan-result-path', $containerResults,
-        '--min-severity-results', '1.0',
+        # CoMET prints findings at or above this CVSS score as Spectre.Console markup without
+        # escaping, and a "[" in any finding aborts the scan before the reports are saved. CVSS
+        # never exceeds 10, so this suppresses that table; findings are summarized below instead.
+        '--min-severity-results', '1000',
         '--scan-languages', $scanLanguages,
         $Image
     )
@@ -131,8 +135,30 @@ try {
     if ($jsonReports.Count -eq 0 -or $xmlReports.Count -eq 0) {
         throw 'CoMET did not produce both JSON and XML reports; the scan is incomplete.'
     }
-    if ($metadata.scanExitCode -eq 1) {
-        Write-Host "##vso[task.logissue type=warning]CoMET found vulnerabilities in $Image ($Platform). See the CoMET report artifact; findings are non-blocking during rollout."
+
+    $reportPath = Join-Path $ResultsDirectory 'result.json'
+    $report = Get-Content -LiteralPath $reportPath -Raw | ConvertFrom-Json
+    if ($null -eq $report.PSObject.Properties['vulnerabilities']) {
+        throw "The CoMET report $reportPath has no vulnerabilities list."
+    }
+    $vulnerabilities = @($report.vulnerabilities | Where-Object { $null -ne $_ } |
+        Sort-Object -Property severity -Descending)
+    $metadata.vulnerabilityCount = $vulnerabilities.Count
+    if ($vulnerabilities.Count -gt 0) {
+        $bands = [ordered]@{
+            critical = @($vulnerabilities | Where-Object { $_.severity -ge 9 }).Count
+            high = @($vulnerabilities | Where-Object { $_.severity -ge 7 -and $_.severity -lt 9 }).Count
+            medium = @($vulnerabilities | Where-Object { $_.severity -ge 4 -and $_.severity -lt 7 }).Count
+            low = @($vulnerabilities | Where-Object { $_.severity -lt 4 }).Count
+        }
+        Write-Host 'Highest-severity CoMET findings (QID, CVSS, name):'
+        $vulnerabilities | Select-Object -First 25 | ForEach-Object {
+            Write-Host ('  {0,-10} {1,5}  {2}' -f $_.id, $_.severity, $_.name)
+        }
+        $bandSummary = ($bands.GetEnumerator() | ForEach-Object { "$($_.Value) $($_.Key)" }) -join ', '
+        Write-Host "##vso[task.logissue type=warning]CoMET found $($vulnerabilities.Count) vulnerabilities ($bandSummary) in $Image ($Platform). See the CoMET report artifact; findings are non-blocking during rollout."
+    } else {
+        Write-Host "CoMET found no vulnerabilities in $Image ($Platform)."
     }
 } finally {
     $metadata | ConvertTo-Json -Depth 4 |
