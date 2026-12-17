@@ -51,11 +51,17 @@ try {
     }
 
     $info = Invoke-Docker -Arguments @('info', '--format', '{{json .}}') | ConvertFrom-Json
+    Write-Host "Docker $($info.ServerVersion): OSType=$($info.OSType), Driver=$($info.Driver), DockerRootDir=$($info.DockerRootDir)"
     if ($info.OSType -ne $targetOS) {
         throw "The $Platform image requires a $targetOS Docker daemon; found $($info.OSType)."
     }
     if ($targetOS -eq 'linux' -and $info.Driver -ne 'overlay2') {
         throw "CoMET requires Docker overlay2 for full OS and language scanning; found $($info.Driver)."
+    }
+    # CoMET mounts the default Docker data root into its Qualys scanner container.
+    $cometDockerRoot = if ($targetOS -eq 'windows') { 'C:\ProgramData\docker' } else { '/var/lib/docker' }
+    if ($info.DockerRootDir -ne $cometDockerRoot) {
+        Write-Host "##vso[task.logissue type=warning]Docker data root is $($info.DockerRootDir), but CoMET mounts $cometDockerRoot into its Qualys scanner; the scan may fail."
     }
 
     # CoMET cannot pull images itself; it scans the local copy through the Docker API.
@@ -80,8 +86,14 @@ try {
     }
     Write-Host "##vso[task.setsecret]$($response.oidcToken)"
 
+    # CoMET gives Qualys the supported languages that are not requested (--disable-sca-lang-list),
+    # and Qualys rejects an empty list (exit code 14, invalid arguments), so PHP stays excluded.
+    $scanLanguages = 'JAVA,Python,Go,Node.js,.Net,Ruby,Rust'
     $dockerArguments = @('run', '--rm')
     if ($targetOS -eq 'windows') {
+        # The Windows scanner entrypoint re-parses its arguments with powershell -Command, which
+        # would otherwise split the comma-separated list into an array.
+        $scanLanguages = "'$scanLanguages'"
         $containerResults = 'C:\results'
         $dockerArguments += @(
             '--isolation=hyperv',
@@ -103,7 +115,7 @@ try {
         '--force-manifest-download',
         '--scan-result-path', $containerResults,
         '--min-severity-results', '1.0',
-        '--scan-languages', 'JAVA,Python,GO,Node.js,.Net,PHP,Ruby,Rust',
+        '--scan-languages', $scanLanguages,
         $Image
     )
 
