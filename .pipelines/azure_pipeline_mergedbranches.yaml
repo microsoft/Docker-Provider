@@ -1,5 +1,5 @@
 # TEMPORARY validation pipeline: runs the PR's CoMET_Windows job with the fixed scan script against
-# the Windows images published by PR build 136154. Throwaway branch; never merge.
+# the Windows images published by PR build 136178. Throwaway branch; never merge.
 trigger: none
 pr: none
 variables:
@@ -7,7 +7,7 @@ variables:
   subscription: '9b96ebbd-c57a-42d1-bbe9-b69296e4c7fb'
   containerRegistry: 'containerinsightsprod'
   repoImageName: '${{ variables.containerRegistry }}.azurecr.io/public/azuremonitor/containerinsights/cidev'
-  windowsImageTag: 'win-3.13.0-zanejohnson-azure-comet-image-scan-trial-12-17-2026-c3fac4af'
+  windowsImageTag: 'win-3.13.0-zanejohnson-azure-comet-image-scan-trial-12-17-2026-abfcb772'
 resources:
   repositories:
   - repository: 1ESPipelineTemplates
