@@ -27,6 +27,34 @@ function Invoke-Docker {
     }
 }
 
+function Save-CoMETWindowsLogs {
+    # CoMET's console log (workspace\logs\console_log-<run ID>) and the Qualys QScanUtil log
+    # (<digest>_log.txt) stay in CoMET's shared volume after the scan containers exit.
+    param([string]$Destination)
+
+    try {
+        $volume = & docker volume inspect scanutilitywin --format '{{.Mountpoint}}'
+        if ($LASTEXITCODE -ne 0 -or -not $volume) {
+            throw "docker volume inspect failed with exit code $LASTEXITCODE."
+        }
+        $logs = @(Get-ChildItem -LiteralPath "$volume".Trim() -Recurse -File -Force -ErrorAction Stop |
+            Where-Object { $_.Name -like 'console_log-*' -or $_.Name -like '*_log.txt' -or $_.Name -like '*-metadata.json' })
+        if ($logs.Count -eq 0) {
+            throw "no CoMET or Qualys logs in $volume."
+        }
+        $logDirectory = Join-Path $Destination 'scanner-logs'
+        New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
+        $logs | Copy-Item -Destination $logDirectory -Force
+        $consoleLog = $logs | Where-Object Name -like 'console_log-*' | Sort-Object LastWriteTimeUtc | Select-Object -Last 1
+        if ($consoleLog) {
+            Write-Host "===== CoMET log $($consoleLog.Name) ====="
+            Get-Content -LiteralPath $consoleLog.FullName | Out-Host
+        }
+    } catch {
+        Write-Host "##vso[task.logissue type=warning]Could not collect the CoMET logs: $($_.Exception.Message)"
+    }
+}
+
 $targetOS, $targetArchitecture = $Platform.Split('/')
 $scanner = "mcr.microsoft.com/tvm-containers/shavsa/comet:v1-$targetOS-amd64"
 New-Item -ItemType Directory -Path $ResultsDirectory -Force | Out-Null
@@ -96,8 +124,12 @@ try {
         # would otherwise split the comma-separated list into an array.
         $scanLanguages = "'$scanLanguages'"
         $containerResults = 'C:\results'
+        # CoMET runs Qualys in its own Hyper-V container, but CoMET itself needs process isolation:
+        # under Hyper-V isolation the mounted Docker pipe closes ("The pipe is being closed.") before
+        # CoMET's docker run returns the Qualys exit code, and CoMET reports a VM scan failure.
+        # Process isolation requires an agent with the scanner image's Windows build (Server 2022).
         $dockerArguments += @(
-            '--isolation=hyperv',
+            '--isolation=process',
             '--mount', 'type=npipe,source=\\.\pipe\docker_engine,target=\\.\pipe\docker_engine',
             '--volume', 'scanutilitywin:C:\internal',
             '--volume', 'qualys_binaries_volume:C:\qualys_binaries'
@@ -125,14 +157,18 @@ try {
 
     & docker @dockerArguments
     $metadata.scanExitCode = $LASTEXITCODE
-    if ($metadata.scanExitCode -notin @(0, 1)) {
-        throw "CoMET could not scan $Image ($Platform); exit code $($metadata.scanExitCode)."
-    }
-
     $jsonReports = @(Get-ChildItem -LiteralPath $ResultsDirectory -Recurse -Filter '*.json' -File |
         Where-Object Name -ne 'scan-metadata.json')
     $xmlReports = @(Get-ChildItem -LiteralPath $ResultsDirectory -Recurse -Filter '*.xml' -File)
-    if ($jsonReports.Count -eq 0 -or $xmlReports.Count -eq 0) {
+    if ($metadata.scanExitCode -notin @(0, 1) -or $jsonReports.Count -eq 0 -or $xmlReports.Count -eq 0) {
+        # The Windows scanner's exit code doesn't reflect CoMET errors, and CoMET writes their
+        # details only to its log, so a missing report is the failure signal there.
+        if ($targetOS -eq 'windows') {
+            Save-CoMETWindowsLogs -Destination $ResultsDirectory
+        }
+        if ($metadata.scanExitCode -notin @(0, 1)) {
+            throw "CoMET could not scan $Image ($Platform); exit code $($metadata.scanExitCode)."
+        }
         throw 'CoMET did not produce both JSON and XML reports; the scan is incomplete.'
     }
 
