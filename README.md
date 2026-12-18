@@ -323,6 +323,23 @@ Docker Images will be pushed to CDPX ACR repos and these needs to retagged and p
 
 Please reach out the agent engineering team if you need access to it.
 
+## Container vulnerability scans
+
+In addition to the existing Trivy scan, the build pipeline trials standalone [CoMET](https://aka.ms/CoMET) against the published ama-logs images:
+
+- `CoMET_Linux_Matrix` reads the published multi-arch Linux manifest and generates one scan per platform (`linux/amd64` and `linux/arm64` from `BUILD_PLATFORMS`). `CoMET_Linux` pulls and scans each platform image by digest; scanning only the multi-arch tag would select a single variant.
+- `CoMET_Windows` scans the signed `ltsc2019` and `ltsc2022` images after `build_windows_multi_arc` completes.
+
+The jobs pull images with the existing `ci-1es-acr-connection` service connection (`az acr login`) and authenticate to CoMET with the job's Azure DevOps OIDC token, obtained with `System.AccessToken`; no other service connection, certificate or secret is needed. Linux scans run the amd64 scanner and require Docker's overlay2 storage driver for full OS and language coverage, including Ruby. Language scanning covers every CoMET language except PHP, which ama-logs doesn't ship: requesting all of them makes CoMET pass Qualys an empty exclusion list, which fails the scan.
+
+Windows scans need a Windows Server 2022 agent with Hyper-V. CoMET runs Qualys in a Hyper-V container, but the CoMET container itself must use process isolation, so the agent's Windows build must match the scanner image's: under Hyper-V isolation, the Docker pipe mounted into CoMET closes before its nested `docker run` returns, and CoMET reports a VM scan failure. The Windows scanner's exit code doesn't reflect CoMET errors, so when a Windows scan produces no reports, its artifact also includes CoMET's and Qualys's logs (`scanner-logs`) and the job log shows CoMET's log.
+
+Each scan publishes a `comet-ama-logs-<os>-<platform>` pipeline artifact with the JSON/XML reports and `scan-metadata.json` (target and scanner image IDs/digests, requested platform, scanner exit code, vulnerability count and informational detection count), even when the scan fails. The job log summarizes the findings by severity and lists the highest-severity ones; CoMET's own results table is turned off because it fails on some vulnerability text. During the trial, findings only raise a warning. Authentication, Docker, scanner, platform and missing-report errors fail the scan job, which fails the build stage and skips the dev cluster deployment.
+
+CoMET's `result.json` lists only what TVM treats as actionable in S360, a subset of Qualys's raw detections in `result.xml`. For example, TVM doesn't report language-package (SCA) findings for Windows images or for Ruby yet (see the [known gaps](https://aka.ms/VulnMgmtKnownGaps)). After CoMET's findings, the job log lists the other `result.xml` detections in a collapsed "Informational only" group, by package with the highest fixed version and QIDs. They're for visibility only: they don't raise warnings or affect the job.
+
+This is additive standalone scanning, not a migration to the 1ES container paved path: extending 1ES templates does not scan images built by scripted Docker commands, and integrated CoMET supports Linux only.
+
 ## Onboarding feature branch
 
 Here are the instructions to onboard the feature branch to Azure Dev Ops pipeline
