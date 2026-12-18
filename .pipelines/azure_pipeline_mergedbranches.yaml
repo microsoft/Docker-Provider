@@ -355,8 +355,8 @@ extends:
                   if [ $TRIVY_EXIT_CODE -eq 0 ]; then
                       echo "Trivy scan succeeded."
                       cat trivy_output.log
-                      # Print the findings table from the JSON report.
-                      trivy convert --format table "$TRIVY_REPORT"
+                      # Print the usual tables from the JSON report.
+                      trivy convert --format table --scanners vuln,secret "$TRIVY_REPORT"
                       break
                   fi
                   # If the first attempt fails, switch to secondary repositories
