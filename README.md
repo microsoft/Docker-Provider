@@ -344,11 +344,13 @@ This is additive standalone scanning, not a migration to the 1ES container paved
 
 The `CVE_Report` stage combines the run's Trivy and CoMET results into one report. It runs on every `ci_prod` build except pull request builds, and on any branch when the run is queued with the **Publish CVE report (run summary + Teams)** parameter (`publishCveReport`). It runs after the build stage even when build jobs fail, and lists the scans without results. The dev cluster deployment doesn't depend on it, and report problems only raise warnings.
 
-- The run's **Extensions** tab shows the report: findings by scan and severity, the packages to update for critical and high findings, and the findings themselves.
+- The run's **Extensions** tab shows the report: findings by scan and severity, the packages to update for critical and high findings, the findings themselves, the Qualys detections that CoMET's report leaves out (informational, without severity), and the components that no scanner covers.
 - A Teams card summarizes the report and links to it. The card is posted through a Teams Workflows webhook (a workflow that starts with "When a Teams webhook request is received" and posts the card to a channel or chat), whose URL must be stored in the secret pipeline variable `CveReportTeamsWebhookUri`. Without it, the card isn't posted.
 - The `cve-report` artifact contains `cve-report.json` for automation, described in `.pipelines/scripts/New-CveReport.ps1`, plus the Markdown report and the Teams card.
 
-Trivy writes its JSON report to the `linux-drop` artifact (`trivy/trivy-ama-logs-linux.json`). It scans the build agent's platform (linux/amd64) of the multi-arch tag and reports only vulnerabilities that have a fixed version, at MEDIUM severity or above. Qualys detections outside CoMET's report are counted as informational only.
+Trivy writes its JSON report to the `linux-drop` artifact (`trivy/trivy-ama-logs-linux.json`). It scans the build agent's platform (linux/amd64) of the multi-arch tag and reports only vulnerabilities that have a fixed version, at MEDIUM severity or above.
+
+Neither scanner can see components that are copied into an image without package records, or native binaries without version information, such as Fluent Bit and mdsd in the Linux image. The report lists them from `.pipelines/scripts/cve-report-unscanned.json`, with the versions pinned in the repository, so they aren't mistaken for clean. Update that file when an image adds or drops such a component.
 
 The report contains vulnerability details, so it's published only to Azure DevOps and Teams, which require sign-in. This repository is public: don't copy findings to GitHub, for example in pull requests, issues or commit messages.
 

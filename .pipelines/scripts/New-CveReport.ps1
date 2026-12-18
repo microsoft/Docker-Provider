@@ -4,8 +4,9 @@
 
 .DESCRIPTION
     ScanResultsDirectory holds the scan results downloaded from the build's pipeline artifacts:
-      comet-<name>/result.json and scan-metadata.json, written by Invoke-CoMETScan.ps1
+      comet-<name>/result.json, result.xml and scan-metadata.json, written by Invoke-CoMETScan.ps1
       trivy/trivy-<name>.json at any depth, Trivy's JSON report
+    UnscannedComponentsFile lists the image components that no scanner can inventory.
     The script writes to OutputDirectory, and attaches cve-report.md to the run's Extensions tab:
       cve-report.json  the machine-readable report described below
       cve-report.md    the report in Markdown
@@ -34,6 +35,14 @@
                 cves, aliases, title, severity (critical, high, medium, low or unknown), score
                 (CVSS), package, ecosystem, installedVersion, fixedVersion, paths, url and, for
                 CoMET, dueDate (the S360 due date)
+      informational
+                Qualys detections that CoMET's report leaves out, one entry per scan, QID and
+                package version: source, scan, image, platform, variant, id (QID-<number>), qid,
+                package, ecosystem, installedVersion, fixedVersion, paths and detail (the
+                detection's text when it names no package). Qualys's raw report has no severity
+                or CVE IDs for them.
+      unscanned components that no scanner can inventory: os, component, includes, version (as
+                pinned in the repository, or null) and note
     Trivy findings keep Trivy's severity. CoMET findings are banded by CVSS score, as
     Invoke-CoMETScan.ps1 does: critical from 9, high from 7, medium from 4, otherwise low.
 #>
@@ -51,6 +60,11 @@ param(
     [string]$LinuxImage,
 
     [string]$WindowsImage,
+
+    [string]$UnscannedComponentsFile = (Join-Path $PSScriptRoot 'cve-report-unscanned.json'),
+
+    # Root of the repository whose files pin the unscanned components' versions.
+    [string]$RepositoryRoot = (Join-Path $PSScriptRoot '../..'),
 
     [ValidateRange(1, 50)]
     [int]$MaxTeamsPackages = 10,
@@ -77,9 +91,11 @@ $StatusLabels = @{
     missing = "$([char]0x26A0)$([char]0xFE0F) Missing"
 }
 $ScannerNames = @{ trivy = 'Trivy'; comet = 'CoMET' }
+$OSNames = @{ linux = 'Linux'; windows = 'Windows' }
 $Arrow = [char]0x2192
 $Dot = [char]0x00B7
 $findings = [System.Collections.Generic.List[object]]::new()
+$informational = [System.Collections.Generic.List[object]]::new()
 $scans = [System.Collections.Generic.List[object]]::new()
 
 function Write-ReportWarning {
@@ -120,6 +136,17 @@ function Read-JsonFile {
 
     # Hashtables tolerate keys that differ only in case, which image metadata can contain.
     return Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable
+}
+
+function ConvertTo-FixedVersion {
+    # Qualys writes "None" when a package has no fixed version.
+    param($Value)
+
+    $text = ConvertTo-Text $Value
+    if ($text -and $text -notin 'None', 'N/A', '-') {
+        return $text
+    }
+    return $null
 }
 
 function ConvertTo-Score {
@@ -345,46 +372,165 @@ function New-Finding {
     }
 }
 
+function ConvertFrom-QualysTable {
+    # Parses a Qualys result table, "Package Installed_Version Required_Version [Language] Path",
+    # into package rows. Other result text yields nothing.
+    param([string]$Text, [string]$OS)
+
+    $lines = @($Text -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notlike '#table*' })
+    if ($lines.Count -lt 2 -or $lines[0] -notlike 'Package Installed_Version Required_Version*') {
+        return
+    }
+    $columns = @($lines[0] -split ' ').Count
+    foreach ($line in $lines[1..($lines.Count - 1)]) {
+        $cells = @($line -split ' ' | ForEach-Object { ConvertFrom-QualysCell $_ })
+        if ($cells.Count -lt 4) {
+            continue
+        }
+        [pscustomobject]@{
+            Package = ConvertTo-Text $cells[0]
+            Installed = ConvertTo-Text $cells[1]
+            Fixed = ConvertTo-FixedVersion $cells[2]
+            Ecosystem = Get-Ecosystem $(if ($columns -ge 5) { $cells[3] } else { 'os' })
+            Path = ConvertTo-ImagePath -Path $cells[-1] -OS $OS
+        }
+    }
+}
+
 function Get-CometPackageRows {
     # Qualys's result table (resultRawString) lists every affected package; CoMET's packages list is
     # copied from it, and is empty for OS findings.
     param($Vulnerability, [string]$OS)
 
-    $rows = [System.Collections.Generic.List[object]]::new()
-    $lines = @("$(Get-Field $Vulnerability 'resultRawString')" -split "`r?`n" | ForEach-Object { $_.Trim() } |
-        Where-Object { $_ -and $_ -notlike '#table*' })
-    if ($lines.Count -gt 1 -and $lines[0] -like 'Package Installed_Version Required_Version*') {
-        $columns = @($lines[0] -split ' ').Count
-        foreach ($line in $lines[1..($lines.Count - 1)]) {
-            $cells = @($line -split ' ' | ForEach-Object { ConvertFrom-QualysCell $_ })
-            if ($cells.Count -lt 4) {
-                continue
-            }
-            $rows.Add([pscustomobject]@{
-                    Package = ConvertTo-Text $cells[0]
-                    Installed = ConvertTo-Text $cells[1]
-                    Fixed = ConvertTo-Text $cells[2]
-                    Ecosystem = Get-Ecosystem $(if ($columns -ge 5) { $cells[3] } else { 'os' })
-                    Path = ConvertTo-ImagePath -Path $cells[-1] -OS $OS
-                })
+    $rows = @(ConvertFrom-QualysTable -Text "$(Get-Field $Vulnerability 'resultRawString')" -OS $OS)
+    if ($rows.Count -gt 0) {
+        return $rows
+    }
+    foreach ($package in @(Get-Field $Vulnerability 'packages')) {
+        if ($package -isnot [System.Collections.IDictionary]) {
+            continue
+        }
+        # CoMET copies these cells without decoding them; undo the escaped underscores only.
+        [pscustomobject]@{
+            Package = ConvertTo-Text ("$(Get-Field $package 'packageName')" -replace '__', '_')
+            Installed = ConvertTo-Text (Get-Field $package 'packageInstalledVersion')
+            Fixed = ConvertTo-FixedVersion (Get-Field $package 'packageRequiredVersion')
+            Ecosystem = Get-Ecosystem "$(Get-Field $package 'packageLanguage')"
+            Path = ConvertTo-ImagePath -Path ("$(Get-Field $package 'packageInstallPath')" -replace '__', '_') -OS $OS
         }
     }
-    if ($rows.Count -eq 0) {
-        foreach ($package in @(Get-Field $Vulnerability 'packages')) {
-            if ($package -isnot [System.Collections.IDictionary]) {
-                continue
-            }
-            # CoMET copies these cells without decoding them; undo the escaped underscores only.
-            $rows.Add([pscustomobject]@{
-                    Package = ConvertTo-Text ("$(Get-Field $package 'packageName')" -replace '__', '_')
-                    Installed = ConvertTo-Text (Get-Field $package 'packageInstalledVersion')
-                    Fixed = ConvertTo-Text (Get-Field $package 'packageRequiredVersion')
-                    Ecosystem = Get-Ecosystem "$(Get-Field $package 'packageLanguage')"
-                    Path = ConvertTo-ImagePath -Path ("$(Get-Field $package 'packageInstallPath')" -replace '__', '_') -OS $OS
-                })
+}
+
+function Merge-PackageRow {
+    # Adds a package row's path to a finding. Each row (path) requires its own fixed version, so the
+    # finding keeps the highest one.
+    param($Finding, $Row)
+
+    if ($Row.Fixed -and $Row.Fixed -ne $Finding.fixedVersion) {
+        $comparison = Compare-Version $Row.Fixed $Finding.fixedVersion
+        if ($comparison -eq 1) {
+            $Finding.fixedVersion = $Row.Fixed
+        } elseif ($null -eq $comparison) {
+            $Finding.fixedVersion = (@(Split-FixedVersion $Finding.fixedVersion) + @(Split-FixedVersion $Row.Fixed) |
+                    Select-Object -Unique) -join ', '
         }
     }
-    $rows
+    if ($Row.Path) {
+        [void]$Finding.paths.Add($Row.Path)
+    }
+}
+
+function Get-NodeText {
+    param([System.Xml.XmlNode]$Node, [string]$XPath)
+
+    $child = $Node.SelectSingleNode($XPath)
+    if ($child) {
+        return ConvertTo-Text $child.InnerText
+    }
+    return $null
+}
+
+function Read-QualysInformational {
+    # Reads the detections in Qualys's raw report (result.xml) that CoMET's report leaves out:
+    # vulnerabilities (flag "v") whose QIDs aren't in result.json. Returns how many QIDs they have.
+    param([string]$Path, $Scan, [string[]]$ReportedQids, [string]$OS)
+
+    $settings = [System.Xml.XmlReaderSettings]::new()
+    $settings.DtdProcessing = [System.Xml.DtdProcessing]::Ignore
+    $settings.XmlResolver = $null
+    $reader = [System.Xml.XmlReader]::Create($Path, $settings)
+    try {
+        $document = [System.Xml.XmlDocument]::new()
+        $document.Load($reader)
+    } finally {
+        $reader.Dispose()
+    }
+
+    $qids = [System.Collections.Generic.HashSet[string]]::new()
+    $byKey = [ordered]@{}
+    foreach ($node in @($document.SelectNodes('/HOST/VULN'))) {
+        $qid = Get-NodeText $node 'QID'
+        $flags = @("$(Get-NodeText $node 'FLAGS')" -split ',' | ForEach-Object { $_.Trim() })
+        if (-not $qid -or $flags -notcontains 'v' -or $qid -in $ReportedQids) {
+            continue
+        }
+        [void]$qids.Add($qid)
+        $result = "$(Get-NodeText $node 'RESULT')"
+        # The INSTANCE attributes hold the result table's cells, already decoded.
+        $rows = @(foreach ($instance in @($node.SelectNodes('INFO/INSTANCE_INFO/INSTANCE'))) {
+                $package = ConvertTo-Text $instance.GetAttribute('package')
+                if (-not $package) {
+                    continue
+                }
+                $language = ConvertTo-Text $instance.GetAttribute('language')
+                [pscustomobject]@{
+                    Package = $package
+                    Installed = ConvertTo-Text $instance.GetAttribute('installed_version')
+                    Fixed = ConvertTo-FixedVersion $instance.GetAttribute('required_version')
+                    Ecosystem = Get-Ecosystem $(if ($language) { $language } else { 'os' })
+                    Path = ConvertTo-ImagePath -Path $instance.GetAttribute('installed_location') -OS $OS
+                }
+            })
+        if ($rows.Count -eq 0) {
+            $rows = @(ConvertFrom-QualysTable -Text $result -OS $OS)
+        }
+        $detail = $null
+        if ($rows.Count -eq 0) {
+            $resultLines = @($result -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+            if ($resultLines.Count -gt 0) {
+                $detail = $resultLines[0]
+                if ($detail.Length -gt 200) {
+                    $detail = $detail.Substring(0, 200) + '...'
+                }
+            }
+            $rows = @([pscustomobject]@{ Package = $null; Installed = $null; Fixed = $null; Ecosystem = 'unknown'; Path = $null })
+        }
+        foreach ($row in $rows) {
+            $key = '{0}|{1}|{2}|{3}' -f $qid, $row.Ecosystem, "$($row.Package)".ToLowerInvariant(), $row.Installed
+            if (-not $byKey.Contains($key)) {
+                $byKey[$key] = [ordered]@{
+                    source = $Scan.source
+                    scan = $Scan.id
+                    image = $Scan.image
+                    platform = $Scan.platform
+                    variant = $Scan.variant
+                    id = "QID-$qid"
+                    qid = $qid
+                    package = $row.Package
+                    ecosystem = $row.Ecosystem
+                    installedVersion = $row.Installed
+                    fixedVersion = $row.Fixed
+                    paths = [System.Collections.Generic.SortedSet[string]]::new([System.StringComparer]::Ordinal)
+                    detail = $detail
+                }
+            }
+            Merge-PackageRow -Finding $byKey[$key] -Row $row
+        }
+    }
+    foreach ($item in $byKey.Values) {
+        $script:informational.Add($item)
+    }
+    return $qids.Count
 }
 
 function Read-CometScan {
@@ -408,9 +554,9 @@ function Read-CometScan {
     if ($platform) {
         $scan.platform = $platform
     }
-    $informational = Get-Field $metadata 'informationalDetectionCount'
-    if ($informational -is [int] -or $informational -is [long]) {
-        $scan.informationalDetectionCount = [int]$informational
+    $informationalCount = Get-Field $metadata 'informationalDetectionCount'
+    if ($informationalCount -is [int] -or $informationalCount -is [long]) {
+        $scan.informationalDetectionCount = [int]$informationalCount
     }
 
     $exitCode = ConvertTo-Text (Get-Field $metadata 'scanExitCode')
@@ -436,12 +582,16 @@ function Read-CometScan {
     }
 
     $os = if ($scan.platform) { ($scan.platform -split '/')[0] } else { $null }
+    $reportedQids = [System.Collections.Generic.List[string]]::new()
     $byKey = [ordered]@{}
     foreach ($vulnerability in @($report['vulnerabilities'])) {
         if ($vulnerability -isnot [System.Collections.IDictionary]) {
             continue
         }
         $qid = ConvertTo-Text (Get-Field $vulnerability 'id')
+        if ($qid) {
+            $reportedQids.Add($qid)
+        }
         $id = if ($qid) { "QID-$qid" } else { 'QID-unknown' }
         $score = ConvertTo-Score (Get-Field $vulnerability 'severity')
         $severity = if ($null -ne $score) { Get-ScoreSeverity $score } else { ConvertTo-Severity (Get-Field $vulnerability 'risk') }
@@ -466,24 +616,22 @@ function Read-CometScan {
                 $byKey[$key] = New-Finding -Scan $scan -Id $id -Qid $qid -Cves $cves -Title $title -Severity $severity `
                     -Score $score -Package $row.Package -Ecosystem $row.Ecosystem -InstalledVersion $row.Installed `
                     -FixedVersion $row.Fixed -Url $url -DueDate $dueDate
-            } elseif ($row.Fixed -and $row.Fixed -ne $byKey[$key].fixedVersion) {
-                # Each row (path) requires its version, so the finding needs the highest one.
-                $current = $byKey[$key].fixedVersion
-                $comparison = Compare-Version $row.Fixed $current
-                if ($comparison -eq 1) {
-                    $byKey[$key].fixedVersion = $row.Fixed
-                } elseif ($null -eq $comparison) {
-                    $byKey[$key].fixedVersion = (@(Split-FixedVersion $current) + @(Split-FixedVersion $row.Fixed) |
-                            Select-Object -Unique) -join ', '
-                }
             }
-            if ($row.Path) {
-                [void]$byKey[$key].paths.Add($row.Path)
-            }
+            Merge-PackageRow -Finding $byKey[$key] -Row $row
         }
     }
     foreach ($finding in $byKey.Values) {
         $script:findings.Add($finding)
+    }
+
+    $xmlPath = Join-Path $Directory.FullName 'result.xml'
+    if (Test-Path -LiteralPath $xmlPath -PathType Leaf) {
+        try {
+            $scan.informationalDetectionCount = Read-QualysInformational -Path $xmlPath -Scan $scan `
+                -ReportedQids $reportedQids.ToArray() -OS $os
+        } catch {
+            Write-Host "Could not read the informational detections in ${xmlPath}: $($_.Exception.Message)"
+        }
     }
     $scan.status = 'succeeded'
     return $scan
@@ -602,6 +750,48 @@ function Set-MaxSeverity {
     $current = $SeverityByKey[$Key]
     if ($null -eq $current -or $SeverityRank[$Severity] -gt $SeverityRank[$current]) {
         $SeverityByKey[$Key] = $Severity
+    }
+}
+
+function Get-PinnedVersion {
+    # Returns the first capture of Pattern in a repository file, or $null.
+    param([string]$Root, [string]$File, [string]$Pattern)
+
+    if (-not $File -or -not $Pattern) {
+        return $null
+    }
+    $path = Join-Path $Root $File
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        Write-Host "Can't find $File to read a pinned version."
+        return $null
+    }
+    $match = [regex]::Match((Get-Content -LiteralPath $path -Raw), $Pattern)
+    if ($match.Success -and $match.Groups.Count -gt 1 -and $match.Groups[1].Value) {
+        return $match.Groups[1].Value
+    }
+    Write-Host "No version in $File matches $Pattern."
+    return $null
+}
+
+function Get-UnscannedComponents {
+    param([string]$Path, [string]$Root)
+
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        Write-Host "No list of unscanned components at $Path."
+        return
+    }
+    foreach ($entry in @(Get-Field (Read-JsonFile -Path $Path) 'components')) {
+        if ($entry -isnot [System.Collections.IDictionary]) {
+            continue
+        }
+        $pin = Get-Field $entry 'versionFrom'
+        [ordered]@{
+            os = ConvertTo-Text (Get-Field $entry 'os')
+            component = ConvertTo-Text (Get-Field $entry 'component')
+            includes = ConvertTo-Text (Get-Field $entry 'includes')
+            version = Get-PinnedVersion -Root $Root -File (Get-Field $pin 'file') -Pattern (Get-Field $pin 'pattern')
+            note = ConvertTo-Text (Get-Field $entry 'note')
+        }
     }
 }
 
@@ -763,6 +953,39 @@ function Get-FindingRows {
         @{ Expression = { "$($_.installedVersion)" } }, @{ Expression = { $_.source } }
 }
 
+function Get-InformationalRows {
+    # Groups informational package detections by package version across scans.
+    param([object[]]$Items)
+
+    $rows = [ordered]@{}
+    foreach ($item in $Items) {
+        if (-not $item.package) {
+            continue
+        }
+        $key = '{0}|{1}|{2}' -f $item.ecosystem, "$($item.package)".ToLowerInvariant(), $item.installedVersion
+        if (-not $rows.Contains($key)) {
+            $rows[$key] = [ordered]@{
+                package = $item.package
+                ecosystem = $item.ecosystem
+                installedVersion = $item.installedVersion
+                fixedVersion = $item.fixedVersion
+                ids = [System.Collections.Generic.SortedSet[string]]::new([System.StringComparer]::Ordinal)
+                platforms = [System.Collections.Generic.SortedSet[string]]::new([System.StringComparer]::Ordinal)
+                paths = [System.Collections.Generic.SortedSet[string]]::new([System.StringComparer]::Ordinal)
+            }
+        }
+        $row = $rows[$key]
+        Merge-PackageRow -Finding $row -Row ([pscustomobject]@{ Fixed = $item.fixedVersion; Path = $null })
+        [void]$row.ids.Add($item.id)
+        [void]$row.platforms.Add((Get-PlatformLabel $item))
+        foreach ($path in $item.paths) {
+            [void]$row.paths.Add($path)
+        }
+    }
+    $rows.Values | Sort-Object -Property @{ Expression = { $_.ecosystem } }, @{ Expression = { "$($_.package)" } },
+        @{ Expression = { "$($_.installedVersion)" } }
+}
+
 function Add-FindingTable {
     param([System.Collections.Generic.List[string]]$Lines, [object[]]$Rows, [int]$MaxRows)
 
@@ -807,6 +1030,11 @@ function New-MarkdownReport {
     $lines.Add(($parts -join " $Dot ") + '.')
     $lines.Add('')
     $lines.Add("**Distinct vulnerabilities across all scans:** $(Format-Counts $Report.summary).")
+    if (@($Report.unscanned).Count -gt 0) {
+        $examples = @($Report.unscanned | ForEach-Object { $_.component } | Where-Object { $_ } | Select-Object -Unique -First 2)
+        $lines.Add('')
+        $lines.Add("Some components aren't covered by any scanner, such as $(Format-Cell ($examples -join ' and ')); see **Not covered by any scanner**.")
+    }
     $incomplete = @($Report.scans | Where-Object { $_.status -ne 'succeeded' })
     if ($incomplete.Count -gt 0) {
         $lines.Add('')
@@ -875,11 +1103,66 @@ function New-MarkdownReport {
         Add-FindingTable -Lines $lines -Rows $otherRows -MaxRows $MaxRows
     }
 
+    $informationalRows = @(Get-InformationalRows -Items $Report.informational)
+    $otherDetections = @($Report.informational | Where-Object { -not $_.package } | Group-Object { "$($_.id)|$($_.detail)" })
+    if ($informationalRows.Count -gt 0 -or $otherDetections.Count -gt 0) {
+        $lines.Add('')
+        $lines.Add('## Informational detections')
+        $lines.Add('')
+        $lines.Add("Qualys flagged these too, but CoMET's report leaves them out because TVM doesn't treat them as actionable in S360 yet; for example, language packages in Windows images and Ruby gems. Qualys's raw report has no severity or CVE IDs for them, so compare the installed and fixed versions.")
+        if ($informationalRows.Count -gt 0) {
+            $lines.Add('')
+            $lines.Add('| Package | Ecosystem | Installed | Fixed in | Platforms | QIDs | Paths |')
+            $lines.Add('| --- | --- | --- | --- | --- | --- | --- |')
+            foreach ($row in $informationalRows | Select-Object -First $MaxRows) {
+                $fixed = if ($row.fixedVersion) { $row.fixedVersion } else { 'no fixed version' }
+                $lines.Add(('| {0} | {1} | {2} | {3} | {4} | {5} | {6} |' -f (Format-Cell $row.package), (Format-Cell $row.ecosystem),
+                        (Format-Cell $row.installedVersion), (Format-Cell $fixed), (Format-Cell (@($row.platforms) -join ', ')),
+                        (Format-Cell (Join-Limited -Values @($row.ids) -Limit 4)), (Format-Cell (Join-Limited -Values @($row.paths) -Limit 3))))
+            }
+            if ($informationalRows.Count -gt $MaxRows) {
+                $lines.Add('')
+                $lines.Add("$($informationalRows.Count - $MaxRows) more are in cve-report.json.")
+            }
+        }
+        if ($otherDetections.Count -gt 0) {
+            $lines.Add('')
+            $lines.Add('Other informational detections:')
+            $lines.Add('')
+            foreach ($group in $otherDetections | Select-Object -First $MaxRows) {
+                $first = $group.Group[0]
+                $platforms = @($group.Group | ForEach-Object { Get-PlatformLabel $_ } | Sort-Object -Unique) -join ', '
+                $lines.Add("- $(Format-Cell $first.id) ($(Format-Cell $platforms)): $(Format-Cell $first.detail)")
+            }
+        }
+    }
+
+    if (@($Report.unscanned).Count -gt 0) {
+        $lines.Add('')
+        $lines.Add('## Not covered by any scanner')
+        $lines.Add('')
+        $lines.Add("These components are copied into the images without package records, or are native binaries without version information, so neither Trivy nor CoMET can see them. They're unscanned, not clean: check their versions against upstream advisories.")
+        $lines.Add('')
+        $lines.Add('| Image | Component | Includes | Version |')
+        $lines.Add('| --- | --- | --- | --- |')
+        foreach ($component in $Report.unscanned) {
+            $version = if ($component.version) { $component.version } else { '' }
+            if ($component.note) {
+                $version = if ($version) { "$version ($($component.note))" } else { $component.note }
+            }
+            $osName = if ($OSNames.ContainsKey("$($component.os)")) { $OSNames["$($component.os)"] } else { $component.os }
+            $lines.Add(('| {0} | {1} | {2} | {3} |' -f (Format-Cell $osName), (Format-Cell $component.component),
+                    (Format-Cell $component.includes), (Format-Cell $version)))
+        }
+        $lines.Add('')
+        $lines.Add('The list is maintained in .pipelines/scripts/cve-report-unscanned.json; the versions are the ones pinned in the repository.')
+    }
+
     $lines.Add('')
     $lines.Add('## Notes')
     $lines.Add('')
     $lines.Add('- Trivy scans one platform of the multi-arch Linux image, the build agent''s, and lists only vulnerabilities that have a fixed version, at medium severity or above.')
-    $lines.Add('- CoMET scans each Linux platform and each Windows image. Its report lists only what TVM treats as actionable in S360; for example, it doesn''t include language-package (SCA) findings for Windows images or Ruby yet. Other Qualys detections are counted as informational only and listed in the CoMET job logs.')
+    $lines.Add('- CoMET scans each Linux platform and each Windows image. Its report lists only what TVM treats as actionable in S360; for example, it doesn''t include language-package (SCA) findings for Windows images or Ruby yet. Qualys''s other detections are under **Informational detections**.')
     $lines.Add('- Trivy findings keep Trivy''s severity; CoMET findings are banded by CVSS score (critical from 9, high from 7, medium from 4). The summary counts each vulnerability once, at its highest severity.')
     $lines.Add('- The `cve-report` artifact has every finding in cve-report.json.')
     return ($lines -join "`n") + "`n"
@@ -931,6 +1214,18 @@ function New-TeamsCard {
         if ($urgent.Count -gt $MaxPackages) {
             $body.Add([ordered]@{ type = 'TextBlock'; text = "$($urgent.Count - $MaxPackages) more packages are in the report."; isSubtle = $true; spacing = 'Small'; wrap = $true })
         }
+    }
+    $also = [System.Collections.Generic.List[string]]::new()
+    $informationalPackages = @(Get-InformationalRows -Items $Report.informational).Count
+    if ($informationalPackages -gt 0) {
+        $also.Add("informational detections in $informationalPackages packages that CoMET's report leaves out")
+    }
+    $unscanned = @($Report.unscanned | ForEach-Object { $_.component } | Where-Object { $_ } | Select-Object -Unique)
+    if ($unscanned.Count -gt 0) {
+        $also.Add("components that no scanner covers, such as $(@($unscanned | Select-Object -First 2) -join ' and ')")
+    }
+    if ($also.Count -gt 0) {
+        $body.Add([ordered]@{ type = 'TextBlock'; text = "The report also lists $($also -join ', and ')."; spacing = 'Medium'; wrap = $true })
     }
     $actions = [System.Collections.Generic.List[object]]::new()
     if ($build.summaryUrl) {
@@ -1072,6 +1367,18 @@ try {
         @{ Expression = { "$($_.installedVersion)" } }, @{ Expression = { $_.scan } })
     $sortedScans = @($scans | Sort-Object -Property @{ Expression = { if ($_.source -eq 'trivy') { 0 } else { 1 } } },
         @{ Expression = { $_.name } })
+    foreach ($item in $informational) {
+        $item.paths = @($item.paths)
+    }
+    $sortedInformational = @($informational | Sort-Object -Property @{ Expression = { $_.scan } },
+        @{ Expression = { $number = 0L; if ([long]::TryParse("$($_.qid)", [ref]$number)) { $number } else { [long]::MaxValue } } },
+        @{ Expression = { "$($_.package)" } }, @{ Expression = { "$($_.installedVersion)" } })
+    $unscanned = @()
+    try {
+        $unscanned = @(Get-UnscannedComponents -Path $UnscannedComponentsFile -Root $RepositoryRoot)
+    } catch {
+        Write-Host "Could not read the unscanned components in ${UnscannedComponentsFile}: $($_.Exception.Message)"
+    }
 
     $report = [ordered]@{
         schemaVersion = 1
@@ -1085,6 +1392,8 @@ try {
         scans = $sortedScans
         packages = $packages
         findings = $sortedFindings
+        informational = $sortedInformational
+        unscanned = $unscanned
     }
 
     $jsonPath = Join-Path $OutputDirectory 'cve-report.json'
@@ -1104,6 +1413,7 @@ try {
         Write-Host ('  {0,-8} {1} {2} -> {3} ({4})' -f $package.severity, $package.package, $package.installedVersion,
             (Format-UpdateTarget $package), (@($package.platforms) -join ', '))
     }
+    Write-Host "Informational detections outside CoMET's report: $($sortedInformational.Count); components no scanner covers: $($unscanned.Count)."
     $incomplete = @($sortedScans | Where-Object { $_.status -ne 'succeeded' })
     if ($incomplete.Count -gt 0) {
         Write-ReportWarning "$($incomplete.Count) of $($sortedScans.Count) scans have no results; the report lists them."

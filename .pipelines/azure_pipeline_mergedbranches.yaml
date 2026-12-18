@@ -1218,6 +1218,7 @@ extends:
               # Patterns start with the artifact name; missing artifacts don't fail the download.
               itemPattern: |
                 comet-*/*.json
+                comet-*/*.xml
                 linux-drop/trivy/*.json
               targetPath: '$(Pipeline.Workspace)/scan-results'
           - task: PowerShell@2
