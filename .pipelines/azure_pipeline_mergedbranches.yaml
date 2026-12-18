@@ -1,5 +1,5 @@
-# TEMPORARY validation pipeline: runs the PR's CoMET_Windows job with the fixed scan script against
-# the Windows images published by PR build 136178. Throwaway branch; never merge.
+# TEMPORARY pipeline: runs the PR's CoMET_Windows job (script from PR head 8de83a4) against the released
+# MCR image ciprod:win-3.12.0-ci-prod-12-13-2026-55f257de, by per-OS digest. Throwaway branch; never merge.
 trigger: none
 pr: none
 variables:
@@ -45,9 +45,11 @@ extends:
             ltsc2019:
               COMET_SCAN_NAME: ama-logs-windows-ltsc2019
               windowsBaseImageVersion: ltsc2019
+              cometImage: mcr.microsoft.com/azuremonitor/containerinsights/ciprod@sha256:48450683275fdf44f07f1acbb0d44410be9023a7443326be513ff4550e3438b8
             ltsc2022:
               COMET_SCAN_NAME: ama-logs-windows-ltsc2022
               windowsBaseImageVersion: ltsc2022
+              cometImage: mcr.microsoft.com/azuremonitor/containerinsights/ciprod@sha256:69b41980d577a1114b843503899b049585db216486c4e329326d2013cff0e55e
         templateContext:
           outputs:
           - output: pipelineArtifact
@@ -76,7 +78,7 @@ extends:
                 -Image $env:COMET_IMAGE -Platform $env:COMET_PLATFORM `
                 -ResultsDirectory (Join-Path $env:BUILD_ARTIFACTSTAGINGDIRECTORY 'comet')
           env:
-            COMET_IMAGE: ${{ variables.repoImageName }}:$(windowsImageTag)-$(windowsBaseImageVersion)
+            COMET_IMAGE: $(cometImage)
             COMET_PLATFORM: windows/amd64
             SYSTEM_ACCESSTOKEN: $(System.AccessToken)
 
