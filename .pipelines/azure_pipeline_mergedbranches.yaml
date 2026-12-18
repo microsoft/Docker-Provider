@@ -1,4 +1,5 @@
-# TEMPORARY diagnostic pipeline for the CoMET Windows scan failure. Throwaway branch; never merge.
+# TEMPORARY validation pipeline: runs the PR's CoMET_Windows job with the fixed scan script against
+# the Windows images published by PR build 136154. Throwaway branch; never merge.
 trigger: none
 pr: none
 variables:
@@ -6,7 +7,6 @@ variables:
   subscription: '9b96ebbd-c57a-42d1-bbe9-b69296e4c7fb'
   containerRegistry: 'containerinsightsprod'
   repoImageName: '${{ variables.containerRegistry }}.azurecr.io/public/azuremonitor/containerinsights/cidev'
-  # Windows images published by PR build 136154 (merge commit c3fac4af).
   windowsImageTag: 'win-3.13.0-zanejohnson-azure-comet-image-scan-trial-12-17-2026-c3fac4af'
 resources:
   repositories:
@@ -27,36 +27,38 @@ extends:
         image: ci-1es-managed-windows-2022
         os: windows
     stages:
-    - stage: diagnose
-      displayName: 'Diagnose CoMET Windows scan'
+    - stage: stage
+      displayName: 'Validate CoMET Windows fix'
       jobs:
-      - job: CoMET_Windows_Diagnostics
-        displayName: 'CoMET Windows diagnostics'
+      - job: CoMET_Windows
+        displayName: "SDL: CoMET signed Windows image scan"
         pool:
           name: Azure-Pipelines-CI-Test-EO
           image: ci-1es-managed-windows-2022
           os: windows
-        timeoutInMinutes: 120
+        timeoutInMinutes: 60
         variables:
           skipComponentGovernanceDetection: true
           Codeql.SkipTaskAutoInjection: true
         strategy:
           matrix:
-            ltsc2022:
-              windowsBaseImageVersion: ltsc2022
             ltsc2019:
+              COMET_SCAN_NAME: ama-logs-windows-ltsc2019
               windowsBaseImageVersion: ltsc2019
+            ltsc2022:
+              COMET_SCAN_NAME: ama-logs-windows-ltsc2022
+              windowsBaseImageVersion: ltsc2022
         templateContext:
           outputs:
           - output: pipelineArtifact
-            displayName: 'Publish CoMET diagnostics'
-            targetPath: '$(Build.ArtifactStagingDirectory)/comet-diag'
-            artifactName: comet-diag-$(windowsBaseImageVersion)
+            displayName: "SDL: publish CoMET reports"
+            targetPath: '$(Build.ArtifactStagingDirectory)/comet'
+            artifactName: comet-$(COMET_SCAN_NAME)
             condition: succeededOrFailed()
         steps:
         - checkout: self
         - task: AzureCLI@2
-          displayName: 'Log in to ACR'
+          displayName: "SDL: log in to ACR"
           inputs:
             azureSubscription: ${{ variables.armServiceConnectionName }}
             scriptType: pscore
@@ -65,15 +67,17 @@ extends:
               az account set -s ${{ variables.subscription }}
               az acr login -n ${{ variables.containerRegistry }}
         - task: PowerShell@2
-          displayName: 'Diagnose CoMET on $(windowsBaseImageVersion)'
+          displayName: "SDL: scan $(COMET_SCAN_NAME) with CoMET"
           inputs:
             pwsh: true
             targetType: inline
             script: |
-              & (Join-Path $env:BUILD_SOURCESDIRECTORY '.pipelines/scripts/Diagnose-CoMETWindows.ps1') `
-                -TargetImage $env:TARGET_IMAGE -ControlImage $env:CONTROL_IMAGE `
-                -OutputDirectory (Join-Path $env:BUILD_ARTIFACTSTAGINGDIRECTORY 'comet-diag')
+              & (Join-Path $env:BUILD_SOURCESDIRECTORY '.pipelines/scripts/Invoke-CoMETScan.ps1') `
+                -Image $env:COMET_IMAGE -Platform $env:COMET_PLATFORM `
+                -ResultsDirectory (Join-Path $env:BUILD_ARTIFACTSTAGINGDIRECTORY 'comet')
           env:
-            TARGET_IMAGE: ${{ variables.repoImageName }}:$(windowsImageTag)-$(windowsBaseImageVersion)
-            CONTROL_IMAGE: mcr.microsoft.com/windows/servercore:$(windowsBaseImageVersion)
+            COMET_IMAGE: ${{ variables.repoImageName }}:$(windowsImageTag)-$(windowsBaseImageVersion)
+            COMET_PLATFORM: windows/amd64
             SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+
+
