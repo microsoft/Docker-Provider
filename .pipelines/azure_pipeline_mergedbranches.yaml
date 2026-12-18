@@ -11,6 +11,11 @@ pr:
   branches:
     include:
     - ci_prod
+parameters:
+- name: publishCveReport
+  displayName: 'Publish CVE report (run summary + Teams)'
+  type: boolean
+  default: false
 variables:
   armServiceConnectionName: 'ci-1es-acr-connection'
   subscription: '9b96ebbd-c57a-42d1-bbe9-b69296e4c7fb'
@@ -331,9 +336,13 @@ extends:
               # Set initial repositories to primary
               export TRIVY_DB_REPOSITORY=$PRIMARY_TRIVY_DB_REPOSITORY
               export TRIVY_JAVA_DB_REPOSITORY=$PRIMARY_TRIVY_JAVA_DB_REPOSITORY
+              # The JSON report is published in linux-drop for the CVE report stage.
+              TRIVY_REPORT_DIR="$(Build.ArtifactStagingDirectory)/trivy"
+              TRIVY_REPORT="$TRIVY_REPORT_DIR/trivy-ama-logs-linux.json"
+              mkdir -p "$TRIVY_REPORT_DIR"
               # Function to run Trivy scan and handle output
               run_trivy_scan() {
-                  trivy image --exit-code 0 --ignore-unfixed --no-progress --severity HIGH,CRITICAL,MEDIUM "${{ variables.repoImageName }}:$(linuxImagetag)" > trivy_output.log 2>&1
+                  trivy image --exit-code 0 --ignore-unfixed --no-progress --severity HIGH,CRITICAL,MEDIUM --format json --output "$TRIVY_REPORT" "${{ variables.repoImageName }}:$(linuxImagetag)" > trivy_output.log 2>&1
                   return $?
               }
               # Attempt scan up to 5 times with repository fallback
@@ -346,6 +355,8 @@ extends:
                   if [ $TRIVY_EXIT_CODE -eq 0 ]; then
                       echo "Trivy scan succeeded."
                       cat trivy_output.log
+                      # Print the findings table from the JSON report.
+                      trivy convert --format table "$TRIVY_REPORT"
                       break
                   fi
                   # If the first attempt fails, switch to secondary repositories
@@ -1165,6 +1176,81 @@ extends:
             COMET_IMAGE: ${{ variables.repoImageName }}:$(windowsImageTag)-$(windowsBaseImageVersion)
             COMET_PLATFORM: windows/amd64
             SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+
+    # CVE report from this run's Trivy and CoMET results, published to the run's Extensions tab,
+    # a Teams card and the cve-report artifact. It runs on ci_prod builds other than PR builds, and
+    # on any branch when the run is queued with publishCveReport. It also runs when build jobs fail,
+    # to list the scans without results. The dev cluster deployment doesn't depend on it, and its
+    # problems only raise warnings.
+    - ${{ if and(ne(variables['Build.Reason'], 'PullRequest'), or(eq(parameters.publishCveReport, true), eq(variables['Build.SourceBranch'], 'refs/heads/ci_prod'))) }}:
+      - stage: CVE_Report
+        displayName: 'Publish CVE report'
+        dependsOn:
+        - stage
+        condition: succeededOrFailed()
+        jobs:
+        - job: cve_report
+          displayName: 'Build and publish the CVE report'
+          pool:
+            name: Azure-Pipelines-CI-Test-EO
+            image: ci-1es-managed-ubuntu-2204
+            os: linux
+          timeoutInMinutes: 30
+          variables:
+            linuxImagetag: $[ stageDependencies.stage.common.outputs['setup.linuxImagetag'] ]
+            windowsImageTag: $[ stageDependencies.stage.common.outputs['setup.windowsImageTag'] ]
+            skipComponentGovernanceDetection: true
+            Codeql.SkipTaskAutoInjection: true
+          templateContext:
+            outputs:
+            - output: pipelineArtifact
+              displayName: 'Publish the CVE report artifact'
+              targetPath: '$(Build.ArtifactStagingDirectory)/cve-report'
+              artifactName: cve-report
+              condition: succeededOrFailed()
+          steps:
+          - checkout: self
+          - task: DownloadPipelineArtifact@2
+            displayName: 'Download the Trivy and CoMET results'
+            retryCountOnTaskFailure: 2
+            inputs:
+              buildType: current
+              # Patterns start with the artifact name; missing artifacts don't fail the download.
+              itemPattern: |
+                comet-*/*.json
+                linux-drop/trivy/*.json
+              targetPath: '$(Pipeline.Workspace)/scan-results'
+          - task: PowerShell@2
+            displayName: 'Build the CVE report'
+            condition: succeededOrFailed()
+            inputs:
+              pwsh: true
+              targetType: inline
+              script: |
+                # CoMET_Linux scans each platform in BUILD_PLATFORMS, and CoMET_Windows both base images.
+                $architectures = @($env:BUILD_PLATFORMS -split ',' | ForEach-Object { ($_.Trim() -split '/')[1] } | Where-Object { $_ })
+                $expected = @('trivy/ama-logs-linux') + @($architectures | ForEach-Object { "comet/ama-logs-linux-$_" }) +
+                  @('comet/ama-logs-windows-ltsc2019', 'comet/ama-logs-windows-ltsc2022')
+                & (Join-Path $env:BUILD_SOURCESDIRECTORY '.pipelines/scripts/New-CveReport.ps1') `
+                  -ScanResultsDirectory (Join-Path $env:PIPELINE_WORKSPACE 'scan-results') `
+                  -OutputDirectory (Join-Path $env:BUILD_ARTIFACTSTAGINGDIRECTORY 'cve-report') `
+                  -ExpectedScans $expected -LinuxImage $env:LINUX_IMAGE -WindowsImage $env:WINDOWS_IMAGE
+            env:
+              LINUX_IMAGE: ${{ variables.repoImageName }}:$(linuxImagetag)
+              WINDOWS_IMAGE: ${{ variables.repoImageName }}:$(windowsImageTag)
+          - task: PowerShell@2
+            displayName: 'Post the CVE report to Teams'
+            condition: succeededOrFailed()
+            inputs:
+              pwsh: true
+              targetType: inline
+              script: |
+                & (Join-Path $env:BUILD_SOURCESDIRECTORY '.pipelines/scripts/Send-CveReportToTeams.ps1') `
+                  -CardPath (Join-Path $env:BUILD_ARTIFACTSTAGINGDIRECTORY 'cve-report/teams-card.json')
+            env:
+              # Secret pipeline variable with a Teams Workflows webhook URL; when it's unset, the post
+              # is skipped with a warning.
+              CVE_REPORT_TEAMS_WEBHOOK_URI: $(CveReportTeamsWebhookUri)
 
     - stage: Deploy_and_Test_Images_In_Dev_Clusters
       displayName: Deploy and Test Images in Dev Clusters
