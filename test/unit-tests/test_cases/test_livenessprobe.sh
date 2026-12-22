@@ -59,17 +59,21 @@ assert_failure_reason() {
 
     assert_equals 1 "$PROBE_STATUS" "($reason exit status)"
     assert_equals "$message" "$(cat "$TEST_DIR/termination-log")" "($reason termination message)"
-    for destination in probe.stdout container.stdout write-to-traces; do
+    for destination in probe.stdout container.stdout; do
         grep -F "reason=$reason " "$TEST_DIR/$destination" | grep -Fq "message=$message"
         assert_equals 0 "$?" "($reason in $destination)"
     done
+    grep -q "Liveness probe failed:" "$TEST_DIR/write-to-traces"
+    assert_equals 1 "$?" "($reason no duplicate diagnostic in trace file)"
 }
 
 test_config_change_reason() {
     setup_probe
     mock_file "$TEST_DIR/inotifyoutput.txt" "CREATE"
+    mock_file "$TEST_DIR/write-to-traces" "Existing diagnostic"
     run_probe
     assert_failure_reason config_changed "inotifyoutput.txt has been updated - config changed"
+    assert_equals "Existing diagnostic" "$(cat "$TEST_DIR/write-to-traces")" "(existing trace content preserved)"
     teardown_probe
 }
 
@@ -121,6 +125,9 @@ AZMON_TELEGRAF_LIVENESSPROBE_ENABLED=true"
         mv "$TEST_DIR/remaining-processes" "$TEST_DIR/processes"
         run_probe
         assert_failure_reason "$reason" "$message"
+        if [[ "$process" == telegraf ]]; then
+            assert_equals "$message" "$(cat "$TEST_DIR/write-to-traces")" "(enabled Telegraf retains its original trace warning)"
+        fi
         teardown_probe
     done
 }
@@ -176,7 +183,7 @@ fluentd worker"
 
 test_diagnostic_write_failure() {
     local destination remaining
-    for destination in termination-log container.stdout write-to-traces; do
+    for destination in termination-log container.stdout; do
         setup_probe
         mock_file "$TEST_DIR/inotifyoutput.txt" "CREATE"
         mv "$TEST_DIR/$destination" "$TEST_DIR/original-log"
@@ -185,7 +192,7 @@ test_diagnostic_write_failure() {
         assert_equals 1 "$PROBE_STATUS" "(unwritable $destination still fails the probe)"
         test -s "$TEST_DIR/probe.stderr"
         assert_equals 0 "$?" "(unwritable $destination reports the write error)"
-        for remaining in probe.stdout container.stdout write-to-traces; do
+        for remaining in probe.stdout container.stdout; do
             if [[ "$remaining" != "$destination" ]]; then
                 grep -q "reason=config_changed" "$TEST_DIR/$remaining"
                 assert_equals 0 "$?" "(unwritable $destination does not prevent $remaining)"

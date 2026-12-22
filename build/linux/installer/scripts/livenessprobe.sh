@@ -10,7 +10,6 @@ failProbe() {
     printf '%s\n' "$diagnostic"
     # Exec-probe output is captured by kubelet, not the container log.
     printf '%s\n' "$diagnostic" >> /proc/1/fd/1
-    printf '%s\n' "$diagnostic" >> /dev/write-to-traces
     exit 1
 }
 

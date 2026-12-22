@@ -57,8 +57,9 @@ To run a specific PowerShell test file:
 ### Linux Liveness Probe
 `test_cases/test_livenessprobe.sh` runs the production probe against temporary
 filesystem fixtures and mocked process listings. It checks failure reasons in
-probe output, container stdout, and the diagnostic trace file; termination
-messages; healthy and disabled-check paths; and failed diagnostic writes.
+probe output and container stdout; termination messages; no duplicate failure
+records in the diagnostic trace file; preservation of existing trace messages;
+healthy and disabled-check paths; and failed diagnostic writes.
 It does not access host agent files or require a running agent.
 
 ### Windows Telegraf Package
