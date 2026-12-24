@@ -45,7 +45,7 @@ spec:
    {{- end }}
    containers:
      - name: ama-logs-windows
-       image: {{ printf "%s:%s" .Values.amalogs.image.repo .Values.amalogs.image.tagWindows }}
+       image: {{ printf "%s:%s" .Values.amalogs.image.repo .Values.amalogs.image.tagWindows | quote }}
        imagePullPolicy: IfNotPresent
        resources:
 {{ toYaml .Values.amalogs.resources.daemonsetwindows | indent 9 }}

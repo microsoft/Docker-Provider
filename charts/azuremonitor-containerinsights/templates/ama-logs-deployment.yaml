@@ -205,7 +205,7 @@ spec:
 {{/* Main ama-logs Container */}}
         - name: ama-logs
 {{- if $isArcExtension }}
-          image: {{ printf "%s:%s" .Values.amalogs.image.repo .Values.amalogs.image.tag }}
+          image: {{ printf "%s:%s" .Values.amalogs.image.repo .Values.amalogs.image.tag | quote }}
           imagePullPolicy: IfNotPresent
           resources:
 {{ toYaml .Values.amalogs.resources.deployment | indent 12 }}

@@ -203,7 +203,7 @@ spec:
 {{/* Main ama-logs Container */}}
         - name: ama-logs
 {{- if $isArcExtension }}
-          image: {{ printf "%s:%s" $.Values.amalogs.image.repo $.Values.amalogs.image.tag }}
+          image: {{ printf "%s:%s" $.Values.amalogs.image.repo $.Values.amalogs.image.tag | quote }}
           imagePullPolicy: IfNotPresent
           resources:
 {{ toYaml $.Values.amalogs.resources.daemonsetlinux | indent 12 }}
@@ -540,7 +540,7 @@ spec:
 {{- if $isArcExtension }}
    {{- if $.Values.amalogs.sidecarscraping }}
         - name: ama-logs-prometheus
-          image: {{ printf "%s:%s" $.Values.amalogs.image.repo $.Values.amalogs.image.tag }}
+          image: {{ printf "%s:%s" $.Values.amalogs.image.repo $.Values.amalogs.image.tag | quote }}
           imagePullPolicy: IfNotPresent
           resources:
 {{ toYaml $.Values.amalogs.resources.daemonsetlinuxsidecar | indent 12 }}
