@@ -105,7 +105,7 @@ spec:
       containers:
         - name: ama-logs-windows
 {{- if $isArcExtension }}
-          image: {{ printf "%s:%s" .Values.amalogs.image.repo .Values.amalogs.image.tagWindows }}
+          image: {{ printf "%s:%s" .Values.amalogs.image.repo .Values.amalogs.image.tagWindows | quote }}
           imagePullPolicy: IfNotPresent
           resources:
 {{ toYaml .Values.amalogs.resources.daemonsetwindows | indent 12 }}
