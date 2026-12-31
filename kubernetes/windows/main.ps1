@@ -683,22 +683,73 @@ function Read-Configs {
 function Set-EnvironmentVariablesFromFile {
     param ($filePath)
 
-    if (-not (Test-Path -Path $filePath -PathType Leaf)) {
+    if (-not (Test-Path -LiteralPath $filePath -PathType Leaf)) {
         Write-Host "The specified file path '$filePath' does not exist or is not valid."
         return
     }
 
+    # Each parser owns only the settings in its own output file.
+    $settingsByFile = @{
+        'setcommonagentenv.txt' = @(
+            'DISABLE_TELEMETRY', 'ENABLE_HIGH_LOG_SCALE_MODE', 'ENABLE_CUSTOM_METRICS',
+            'AZMON_COLLECT_AMA_LOGS_PROCESS_METRICS', 'AZMON_KUBERNETES_METADATA_CACHE_TTL_SECONDS'
+        )
+        'setenv.txt' = @(
+            'AZMON_COLLECT_STDOUT_LOGS', 'AZMON_LOG_TAIL_PATH', 'AZMON_LOG_TAIL_PATH_DIR',
+            'AZMON_LOG_EXCLUSION_REGEX_PATTERN', 'AZMON_STDOUT_EXCLUDED_NAMESPACES',
+            'AZMON_STDOUT_INCLUDED_SYSTEM_PODS', 'AZMON_COLLECT_STDERR_LOGS',
+            'AZMON_STDERR_EXCLUDED_NAMESPACES', 'AZMON_STDERR_INCLUDED_SYSTEM_PODS',
+            'AZMON_CLUSTER_COLLECT_ENV_VAR', 'AZMON_CLUSTER_LOG_TAIL_EXCLUDE_PATH',
+            'AZMON_CLUSTER_CONTAINER_LOG_ENRICH', 'AZMON_CLUSTER_COLLECT_ALL_KUBE_EVENTS',
+            'AZMON_CONTAINER_LOGS_ROUTE', 'AZMON_CONTAINER_LOG_SCHEMA_VERSION',
+            'AZMON_MULTILINE_ENABLED', 'AZMON_MULTILINE_LANGUAGES',
+            'AZMON_KUBERNETES_METADATA_ENABLED', 'AZMON_KUBERNETES_METADATA_INCLUDES_FIELDS',
+            'AZMON_ANNOTATION_BASED_LOG_FILTERING', 'AZMON_MULTI_TENANCY_LOG_COLLECTION',
+            'AZMON_MULTI_TENANCY_FALLBACK_INGESTION_DISABLED', 'AZMON_MULTI_TENANCY_LOG_COLLECTION_ADVANCED_MODE',
+            'AZMON_MULTI_TENANCY_NAMESPACES', 'AZMON_MULTI_TENANCY_STORAGE_MAX_CHUNKS_UP'
+        )
+        'setagentenv.txt' = @(
+            'ENABLE_FBIT_INTERNAL_METRICS', 'FBIT_SERVICE_FLUSH_INTERVAL', 'FBIT_TAIL_BUFFER_CHUNK_SIZE',
+            'FBIT_TAIL_BUFFER_MAX_SIZE', 'FBIT_TAIL_MEM_BUF_LIMIT', 'FBIT_TAIL_IGNORE_OLDER',
+            'FBIT_STORAGE_MAX_CHUNKS_UP', 'FBIT_STORAGE_TYPE', 'ENABLE_FBIT_THREADING',
+            'AZMON_FBIT_CHUNK_SIZE', 'AZMON_FBIT_BUFFER_SIZE', 'AZMON_FBIT_MEM_BUF_LIMIT',
+            'STORAGE_TOTAL_LIMIT_SIZE_MB', 'OUTPUT_FORWARD_WORKERS_COUNT', 'OUTPUT_FORWARD_RETRY_LIMIT',
+            'REQUIRE_ACK_RESPONSE', 'IGNORE_PROXY_SETTINGS', 'AZMON_MULTILINE_ENABLED', 'WAITTIME_PORT_25229'
+        )
+        'setgenevaconfigenv.txt' = @(
+            'GENEVA_LOGS_INTEGRATION', 'GENEVA_LOGS_MULTI_TENANCY', 'ENABLE_FBIT_THREADING',
+            'MONITORING_GCS_ENVIRONMENT', 'MONITORING_GCS_NAMESPACE', 'MONITORING_GCS_ACCOUNT',
+            'MONITORING_CONFIG_VERSION', 'MONITORING_GCS_REGION', 'MONITORING_GCS_AUTH_ID_TYPE',
+            'MONITORING_MANAGED_ID_IDENTIFIER', 'MONITORING_MANAGED_ID_VALUE',
+            'GENEVA_LOGS_INFRA_NAMESPACES', 'GENEVA_LOGS_TENANT_NAMESPACES'
+        )
+        'setmdmenv.txt' = @('AZMON_ALERT_CONTAINER_CPU_THRESHOLD', 'AZMON_ALERT_CONTAINER_MEMORY_WORKING_SET_THRESHOLD')
+        'setpromenv.txt' = @('TELEMETRY_CUSTOM_PROM_MONITOR_PODS')
+    }
+    $keys = $settingsByFile[[System.IO.Path]::GetFileName($filePath)]
+    if (-not $keys) {
+        Write-Host "Skipping unknown settings file '$filePath'"
+        return
+    }
+    $allowedKeys = [System.Collections.Generic.HashSet[string]]::new([string[]]$keys, [StringComparer]::Ordinal)
     $envVars = @{}
-    Get-Content -Path $filePath | ForEach-Object {
-        $key, $value = $_ -split '='
-        $envVars[$key] = $value
+    Get-Content -LiteralPath $filePath | ForEach-Object {
+        if ([string]::IsNullOrWhiteSpace($_)) { return }
+        $parts = $_ -split '=', 2
+        $key = $parts[0]
+        if ($parts.Count -lt 2 -or $_.IndexOf([char]0) -ge 0) {
+            Write-Host "Skipping malformed environment entry in '$filePath'"
+            return
+        }
+        if (-not $allowedKeys.Contains($key)) {
+            Write-Host "Skipping unknown setting in '$filePath'"
+            return
+        }
+        $envVars[$key] = $parts[1]
     }
 
-    $scopes = @("Process", "Machine")
     foreach ($key in $envVars.Keys) {
-        foreach ($scope in $scopes) {
-            [System.Environment]::SetEnvironmentVariable($key, $envVars[$key], $scope)
-        }
+        Set-ProcessAndMachineEnvVariables $key $envVars[$key]
     }
 }
 

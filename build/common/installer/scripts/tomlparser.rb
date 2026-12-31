@@ -86,6 +86,16 @@ def is_valid_tenant_namespace?(value)
   value.is_a?(String) && value.length <= 63 && value.match?(/\A[a-z0-9](?:[-a-z0-9]*[a-z0-9])?\z/)
 end
 
+def filter_windows_list(entries, setting)
+  return entries unless is_windows? && entries.is_a?(Array)
+
+  entries.select do |entry|
+    valid = entry.is_a?(String) && !entry.match?(/[\r\n\0]/)
+    ConfigParseErrorLogger.logError("Invalid #{setting} entry, skipping") unless valid
+    valid
+  end
+end
+
 def is_valid_tenant_setting?(name, value)
   @default_settings.key?(name) && !value.nil? && !value.to_s.empty? &&
     !value.to_s.match?(/[\x00-\x08\x0a-\x1f\x7f\[\]]/)
@@ -227,7 +237,7 @@ def populateSettingValuesFromConfigMap(parsedConfig)
 
         stdoutSystemPods = Array.new
         if !parsedConfig[:log_collection_settings][:stdout][:collect_system_pod_logs].nil?
-          stdoutSystemPods = parsedConfig[:log_collection_settings][:stdout][:collect_system_pod_logs]
+          stdoutSystemPods = filter_windows_list(parsedConfig[:log_collection_settings][:stdout][:collect_system_pod_logs], "stdout.collect_system_pod_logs")
         end
 
         #Clearing it, so that it can be overridden with the config map settings
@@ -294,7 +304,7 @@ def populateSettingValuesFromConfigMap(parsedConfig)
 
         stderrSystemPods = Array.new
         if !parsedConfig[:log_collection_settings][:stderr][:collect_system_pod_logs].nil?
-          stderrSystemPods = parsedConfig[:log_collection_settings][:stderr][:collect_system_pod_logs]
+          stderrSystemPods = filter_windows_list(parsedConfig[:log_collection_settings][:stderr][:collect_system_pod_logs], "stderr.collect_system_pod_logs")
         end
 
         stdoutNamespaces = Array.new
@@ -308,6 +318,10 @@ def populateSettingValuesFromConfigMap(parsedConfig)
             # Checking only for the first element to be string because toml enforces the arrays to contain elements of same type
             if stderrNamespaces.length > 0 && stderrNamespaces[0].kind_of?(String)
               stderrNamespaces.each do |namespace|
+                if is_windows? && !is_valid_tenant_namespace?(namespace)
+                  ConfigParseErrorLogger.logError("Invalid stderr exclude namespace, skipping entry")
+                  next
+                end
                 if @stderrExcludeNamespaces.empty?
                   # To not append , for the first element
                   @stderrExcludeNamespaces.concat(namespace)
@@ -459,7 +473,7 @@ def populateSettingValuesFromConfigMap(parsedConfig)
         @logEnableKubernetesMetadata = parsedConfig[:log_collection_settings][:metadata_collection][:enabled]
         if !parsedConfig[:log_collection_settings][:metadata_collection][:include_fields].nil?
           puts "config::INFO: Using config map setting for kubernetes metadata include fields"
-          include_fields = parsedConfig[:log_collection_settings][:metadata_collection][:include_fields]
+          include_fields = filter_windows_list(parsedConfig[:log_collection_settings][:metadata_collection][:include_fields], "metadata_collection.include_fields")
           if include_fields.empty?
             puts "config::WARN: Include fields specified for Kubernetes metadata is empty, disabling Kubernetes metadata"
             @logEnableKubernetesMetadata = false
@@ -691,6 +705,12 @@ which is the ENTRYPOINT script for the windows aks log container
 =end
 
 def get_command_windows(env_variable_name, env_variable_value)
+  # The generated file is line oriented (NAME=value). Values containing CR, LF or NUL
+  # are never valid configuration and would otherwise start new entries, so skip them.
+  if env_variable_value.to_s.match?(/[\r\n\0]/)
+    ConfigParseErrorLogger.logError("config::error: ignoring #{env_variable_name} because the value contains a line break or NUL character")
+    return ""
+  end
   return "#{env_variable_name}=#{env_variable_value}\n"
 end
 
