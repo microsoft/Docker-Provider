@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot '..\test_framework.ps1')
+$framework = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\test_framework.ps1') -Raw -Encoding UTF8
+. ([scriptblock]::Create($framework))
 
 $root = Join-Path $PSScriptRoot '..\..\..'
 $tokens = $null
