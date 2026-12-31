@@ -308,6 +308,10 @@ def populateSettingValuesFromConfigMap(parsedConfig)
             # Checking only for the first element to be string because toml enforces the arrays to contain elements of same type
             if stderrNamespaces.length > 0 && stderrNamespaces[0].kind_of?(String)
               stderrNamespaces.each do |namespace|
+                if is_windows? && !is_valid_tenant_namespace?(namespace)
+                  ConfigParseErrorLogger.logError("Invalid stderr exclude namespace, skipping entry")
+                  next
+                end
                 if @stderrExcludeNamespaces.empty?
                   # To not append , for the first element
                   @stderrExcludeNamespaces.concat(namespace)
@@ -460,6 +464,9 @@ def populateSettingValuesFromConfigMap(parsedConfig)
         if !parsedConfig[:log_collection_settings][:metadata_collection][:include_fields].nil?
           puts "config::INFO: Using config map setting for kubernetes metadata include fields"
           include_fields = parsedConfig[:log_collection_settings][:metadata_collection][:include_fields]
+          if is_windows? && include_fields.is_a?(Array)
+            include_fields = include_fields.reject { |field| field.to_s.match?(/[\r\n\0]/) }
+          end
           if include_fields.empty?
             puts "config::WARN: Include fields specified for Kubernetes metadata is empty, disabling Kubernetes metadata"
             @logEnableKubernetesMetadata = false

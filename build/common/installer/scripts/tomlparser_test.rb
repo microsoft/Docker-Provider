@@ -271,6 +271,25 @@ class TomlParserTest < Minitest::Test
     refute_includes result[:exports], "injection_marker"
   end
 
+  def test_windows_keeps_valid_list_members
+    result = run_parser(<<~'TOML', "windows")
+      [log_collection_settings.stdout]
+      enabled = true
+      exclude_namespaces = ["team-a"]
+      [log_collection_settings.stderr]
+      enabled = true
+      exclude_namespaces = ["team-a", "bad\nname", "team-b"]
+      [log_collection_settings.metadata_collection]
+      enabled = true
+      include_fields = ["podLabels", "bad\rfield", "podUid"]
+    TOML
+
+    settings = result[:windows].lines.to_h { |line| line.chomp.split("=", 2) }
+    assert_equal "team-a,team-b", settings["AZMON_STDERR_EXCLUDED_NAMESPACES"]
+    assert_includes settings["AZMON_CLUSTER_LOG_TAIL_EXCLUDE_PATH"], "*_team-a_*.log"
+    assert_equal "podlabels,poduid", settings["AZMON_KUBERNETES_METADATA_INCLUDES_FIELDS"]
+  end
+
   def test_missing_or_invalid_config_preserves_defaults
     ["linux", "windows"].each do |os_type|
       [nil, "not valid TOML =", "[log_collection_settings]\n"].each do |config|
