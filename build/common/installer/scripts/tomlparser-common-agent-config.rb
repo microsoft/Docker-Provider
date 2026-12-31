@@ -118,6 +118,12 @@ else
 end
 
 def get_command_windows(env_variable_name, env_variable_value)
+  # The generated file is line oriented (NAME=value). Values containing CR, LF or NUL
+  # are never valid configuration and would otherwise start new entries, so skip them.
+  if env_variable_value.to_s.match?(/[\r\n\0]/)
+    ConfigParseErrorLogger.logError("config::error: ignoring #{env_variable_name} because the value contains a line break or NUL character")
+    return ""
+  end
   return "#{env_variable_name}=#{env_variable_value}\n"
 end
 

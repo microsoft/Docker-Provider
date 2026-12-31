@@ -688,10 +688,23 @@ function Set-EnvironmentVariablesFromFile {
         return
     }
 
+    # Process-control variables that generated agent settings never need to define.
+    $blockedKeys = @("PATH", "PATHEXT", "PSModulePath", "COMSPEC", "SYSTEMROOT", "WINDIR", "RUBYOPT", "RUBYLIB", "RUBYPATH", "RUBYSHELL", "GEM_HOME", "GEM_PATH", "PSExecutionPolicyPreference")
     $envVars = @{}
     Get-Content -Path $filePath | ForEach-Object {
-        $key, $value = $_ -split '='
-        $envVars[$key] = $value
+        if ([string]::IsNullOrWhiteSpace($_)) { return }
+        # Split on the first '=' only so values that contain '=' are preserved.
+        $parts = $_ -split '=', 2
+        $key = $parts[0]
+        if ($parts.Count -lt 2 -or $key -notmatch '^[A-Za-z_][A-Za-z0-9_]*$') {
+            Write-Host "Skipping malformed environment entry in '$filePath'"
+            return
+        }
+        if ($blockedKeys -contains $key) {
+            Write-Host "Skipping disallowed environment variable key '$key' in '$filePath'"
+            return
+        }
+        $envVars[$key] = $parts[1]
     }
 
     $scopes = @("Process", "Machine")
