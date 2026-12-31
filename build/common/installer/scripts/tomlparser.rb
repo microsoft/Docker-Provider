@@ -86,6 +86,16 @@ def is_valid_tenant_namespace?(value)
   value.is_a?(String) && value.length <= 63 && value.match?(/\A[a-z0-9](?:[-a-z0-9]*[a-z0-9])?\z/)
 end
 
+def filter_windows_list(entries, setting)
+  return entries unless is_windows? && entries.is_a?(Array)
+
+  entries.select do |entry|
+    valid = entry.is_a?(String) && !entry.match?(/[\r\n\0]/)
+    ConfigParseErrorLogger.logError("Invalid #{setting} entry, skipping") unless valid
+    valid
+  end
+end
+
 def is_valid_tenant_setting?(name, value)
   @default_settings.key?(name) && !value.nil? && !value.to_s.empty? &&
     !value.to_s.match?(/[\x00-\x08\x0a-\x1f\x7f\[\]]/)
@@ -227,7 +237,7 @@ def populateSettingValuesFromConfigMap(parsedConfig)
 
         stdoutSystemPods = Array.new
         if !parsedConfig[:log_collection_settings][:stdout][:collect_system_pod_logs].nil?
-          stdoutSystemPods = parsedConfig[:log_collection_settings][:stdout][:collect_system_pod_logs]
+          stdoutSystemPods = filter_windows_list(parsedConfig[:log_collection_settings][:stdout][:collect_system_pod_logs], "stdout.collect_system_pod_logs")
         end
 
         #Clearing it, so that it can be overridden with the config map settings
@@ -294,7 +304,7 @@ def populateSettingValuesFromConfigMap(parsedConfig)
 
         stderrSystemPods = Array.new
         if !parsedConfig[:log_collection_settings][:stderr][:collect_system_pod_logs].nil?
-          stderrSystemPods = parsedConfig[:log_collection_settings][:stderr][:collect_system_pod_logs]
+          stderrSystemPods = filter_windows_list(parsedConfig[:log_collection_settings][:stderr][:collect_system_pod_logs], "stderr.collect_system_pod_logs")
         end
 
         stdoutNamespaces = Array.new
@@ -463,10 +473,7 @@ def populateSettingValuesFromConfigMap(parsedConfig)
         @logEnableKubernetesMetadata = parsedConfig[:log_collection_settings][:metadata_collection][:enabled]
         if !parsedConfig[:log_collection_settings][:metadata_collection][:include_fields].nil?
           puts "config::INFO: Using config map setting for kubernetes metadata include fields"
-          include_fields = parsedConfig[:log_collection_settings][:metadata_collection][:include_fields]
-          if is_windows? && include_fields.is_a?(Array)
-            include_fields = include_fields.reject { |field| field.to_s.match?(/[\r\n\0]/) }
-          end
+          include_fields = filter_windows_list(parsedConfig[:log_collection_settings][:metadata_collection][:include_fields], "metadata_collection.include_fields")
           if include_fields.empty?
             puts "config::WARN: Include fields specified for Kubernetes metadata is empty, disabling Kubernetes metadata"
             @logEnableKubernetesMetadata = false
