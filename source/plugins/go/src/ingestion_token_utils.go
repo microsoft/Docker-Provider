@@ -323,6 +323,38 @@ func getAccessTokenFromIMDS() (string, int64, error) {
 	return imdsAccessToken, expiration, nil
 }
 
+// validateAMCSRedirectEndpoint accepts the endpoint returned by the control plane on an
+// HTTP 421 (private link redirect) only when it is a bare https origin (no userinfo, path,
+// query or fragment; default port) whose host is under the configured control-plane domain.
+// It returns the normalized origin (scheme://host) to use for subsequent requests.
+func validateAMCSRedirectEndpoint(raw string, mcsEndpoint string) (string, bool) {
+	mcsEndpoint = strings.ToLower(strings.TrimSpace(mcsEndpoint))
+	if raw == "" || mcsEndpoint == "" {
+		return "", false
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", false
+	}
+	if u.Scheme != "https" || u.Opaque != "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawFragment != "" {
+		return "", false
+	}
+	if (u.Path != "" && u.Path != "/") || u.RawPath != "" {
+		return "", false
+	}
+	if p := u.Port(); p != "" && p != "443" {
+		return "", false
+	}
+	host := strings.ToLower(u.Hostname())
+	if !regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`).MatchString(host) || strings.Contains(host, "..") {
+		return "", false
+	}
+	if !strings.HasSuffix(host, ".control."+mcsEndpoint) {
+		return "", false
+	}
+	return "https://" + host, true
+}
+
 func getAgentConfiguration(imdsAccessToken string) (configurationId string, channelId string, err error) {
 	Log("Info getAgentConfiguration: start")
 	configurationId = ""
@@ -377,7 +409,14 @@ func getAgentConfiguration(imdsAccessToken string) (configurationId string, chan
 			agentConfigEndpoint := resp.Header.Get("x-ms-agent-config-endpoint")
 			Log("getAgentConfiguration x-ms-agent-config-endpoint: %s", agentConfigEndpoint)
 			if agentConfigEndpoint != "" {
-				AMCSRedirectedEndpoint = agentConfigEndpoint
+				validatedEndpoint, ok := validateAMCSRedirectEndpoint(agentConfigEndpoint, mcsEndpoint)
+				if !ok {
+					message := "getAgentConfiguration: rejected invalid x-ms-agent-config-endpoint header value"
+					Log(message)
+					SendException(message)
+					return configurationId, channelId, errors.New(message)
+				}
+				AMCSRedirectedEndpoint = validatedEndpoint
 				// reconstruct request with redirected endpoint
 				var err error
 				redirected_amcs_endpoint_string := fmt.Sprintf("%s%s/agentConfigurations?operatingLocation=%s&platform=%s&api-version=%s", AMCSRedirectedEndpoint, resourceId, resourceRegion, osType, AMCSAgentConfigAPIVersion)
@@ -536,7 +575,14 @@ func getIngestionAuthToken(imdsAccessToken string, configurationId string, chann
 			agentConfigEndpoint := resp.Header.Get("x-ms-agent-config-endpoint")
 			Log("getIngestionAuthToken x-ms-agent-config-endpoint: %s", agentConfigEndpoint)
 			if agentConfigEndpoint != "" {
-				AMCSRedirectedEndpoint = agentConfigEndpoint
+				validatedEndpoint, ok := validateAMCSRedirectEndpoint(agentConfigEndpoint, mcsEndpoint)
+				if !ok {
+					message := "getIngestionAuthToken: rejected invalid x-ms-agent-config-endpoint header value"
+					Log(message)
+					SendException(message)
+					return ingestionAuthToken, refreshInterval, errors.New(message)
+				}
+				AMCSRedirectedEndpoint = validatedEndpoint
 				// reconstruct request with redirected endpoint
 				var err error
 				redirected_amcs_endpoint_string := fmt.Sprintf("%s%s/agentConfigurations/%s/channels/%s/issueIngestionToken?operatingLocation=%s&platform=%s&api-version=%s", AMCSRedirectedEndpoint, resourceId, configurationId, channelId, resourceRegion, osType, AMCSIngestionTokenAPIVersion)
